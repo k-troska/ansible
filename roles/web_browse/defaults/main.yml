@@ -1,0 +1,49 @@
+---
+# Podman network
+web_browse_network_name: "web-browse"
+web_browse_network_subnet: "10.99.20.0/24"
+
+# SearXNG container & paths
+web_browse_searxng_service_name: "searxng"
+web_browse_searxng_container_name: "searxng"
+web_browse_searxng_image: "docker.io/searxng/searxng:latest"
+web_browse_searxng_uid: "977"
+web_browse_searxng_gid: "977"
+web_browse_searxng_config_dir: "/etc/searxng"
+web_browse_searxng_data_dir: "/var/lib/searxng"
+web_browse_searxng_bind_address: "127.0.0.1"
+web_browse_searxng_port: 8888
+web_browse_searxng_subpath: "/searxng"
+web_browse_searxng_secret_key: ""
+web_browse_searxng_request_timeout: 4.0
+web_browse_searxng_max_request_timeout: 10.0
+web_browse_searxng_auto_update: false
+
+# Crawl4AI container & paths
+web_browse_crawl4ai_service_name: "crawl4ai"
+web_browse_crawl4ai_container_name: "crawl4ai"
+web_browse_crawl4ai_image: "docker.io/unclecode/crawl4ai:latest"
+web_browse_crawl4ai_config_dir: "/etc/crawl4ai"
+web_browse_crawl4ai_env_file: "{{ web_browse_crawl4ai_config_dir }}/crawl4ai.env"
+web_browse_crawl4ai_bind_address: "127.0.0.1"
+web_browse_crawl4ai_port: 11235
+web_browse_crawl4ai_shm_size: "1g"
+web_browse_crawl4ai_api_token: ""
+web_browse_crawl4ai_auto_update: false
+
+# Service lifecycle
+web_browse_service_enabled: true
+web_browse_service_state: "started"
+
+# Embedded DNS watchdog (probe runs through the crawl4ai container netns)
+web_browse_dns_probe_enabled: true
+web_browse_dns_probe_interval: "30min"
+web_browse_dns_probe_host: "example.com"
+
+# Apache httpd reverse proxy
+web_browse_httpd_enabled: false
+web_browse_httpd_server_name: "browse.local.example.com"
+web_browse_httpd_conf_dir: "{{ '/etc/apache2/sites-available' if ansible_facts['os_family'] == 'Debian' else '/etc/httpd/conf.d' }}"
+web_browse_httpd_ssl_cert_path: "/etc/letsencrypt/live/browse/fullchain.pem"
+web_browse_httpd_ssl_key_path: "/etc/letsencrypt/live/browse/privkey.pem"
+web_browse_httpd_mcp_proxy_timeout: 300

@@ -1,0 +1,11 @@
+---
+- name: Install and configure Transmission Podman Quadlet
+  ansible.builtin.include_tasks: install.yml
+
+- name: Configure firewall rules for Transmission peer port
+  ansible.builtin.include_tasks: firewall.yml
+  when: transmission_configure_firewall | bool
+
+- name: Configure Apache httpd reverse proxy for Transmission
+  ansible.builtin.include_tasks: httpd.yml
+  when: transmission_httpd_enabled | bool

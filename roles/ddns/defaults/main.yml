@@ -1,0 +1,12 @@
+---
+ddns_provider: ovh
+ddns_domain: ""
+ddns_zone: ""
+ddns_ipv4_lookup_url: "https://api.ipify.org"
+ddns_ipv6_lookup_url: "https://api64.ipify.org"
+ddns_update_ipv4: true
+ddns_update_ipv6: true
+ddns_interval: "5m"
+ddns_config_path: "/etc/letsencrypt/ddns-ovh.ini"
+ddns_script_path: "/usr/local/bin/ddns-ovh.py"
+ddns_cleanup_only: false

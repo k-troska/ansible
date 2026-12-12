@@ -1,0 +1,30 @@
+[Unit]
+Description=Anijell MCP Server
+After=network-online.target anijell.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{ anijell_mcp_user }}
+Group={{ anijell_mcp_group }}
+{% if anijell_mcp_effective_supplementary_groups | default([]) | length > 0 %}
+SupplementaryGroups={{ anijell_mcp_effective_supplementary_groups | join(' ') }}
+{% endif %}
+UMask=0022
+Environment=HOME={{ anijell_mcp_data_dir }}
+Environment=PYTHONUNBUFFERED=1
+WorkingDirectory={{ anijell_mcp_data_dir }}
+ExecStart={{ anijell_mcp_venv_dir }}/bin/anijell-mcp --config {{ anijell_mcp_config_file }}
+
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths={{ anijell_mcp_data_dir }}
+
+[Install]
+WantedBy=multi-user.target

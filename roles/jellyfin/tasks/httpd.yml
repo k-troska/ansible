@@ -1,0 +1,130 @@
+---
+- name: Install Apache httpd package on RedHat-family systems
+  ansible.builtin.dnf:
+    name: httpd
+    state: present
+  when: ansible_facts['os_family'] == 'RedHat'
+
+- name: Install Apache2 package on Debian-family systems
+  ansible.builtin.apt:
+    name: apache2
+    state: present
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: Check if SSL certificate exists for Jellyfin
+  ansible.builtin.stat:
+    path: "{{ jellyfin_httpd_ssl_cert_path }}"
+  register: jellyfin_httpd_cert_stat
+
+- name: Check if SSL private key exists for Jellyfin
+  ansible.builtin.stat:
+    path: "{{ jellyfin_httpd_ssl_key_path }}"
+  register: jellyfin_httpd_key_stat
+
+- name: Set Apache SSL readiness fact for Jellyfin
+  ansible.builtin.set_fact:
+    jellyfin_httpd_ssl_ready: "{{ (jellyfin_httpd_cert_stat.stat.exists | default(false)) and (jellyfin_httpd_key_stat.stat.exists | default(false)) }}"
+
+- name: Install mod_ssl on RedHat-family systems when SSL certificate exists
+  ansible.builtin.dnf:
+    name: mod_ssl
+    state: present
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - jellyfin_httpd_ssl_ready | bool
+
+- name: Check if Apache fallback localhost SSL certificate exists on RedHat-family systems
+  ansible.builtin.stat:
+    path: /etc/pki/tls/certs/localhost.crt
+  register: jellyfin_localhost_cert_stat
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - jellyfin_httpd_ssl_ready | bool
+
+- name: Ensure /etc/pki/tls directories exist for fallback localhost certificate
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "/etc/pki/tls/certs", mode: "0755" }
+    - { path: "/etc/pki/tls/private", mode: "0700" }
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - jellyfin_httpd_ssl_ready | bool
+    - not (jellyfin_localhost_cert_stat.stat.exists | default(false))
+
+- name: Generate fallback localhost certificate for Apache mod_ssl
+  ansible.builtin.command: >-
+    openssl req -x509 -nodes -days 3650 -newkey rsa:2048
+    -keyout /etc/pki/tls/private/localhost.key
+    -out /etc/pki/tls/certs/localhost.crt
+    -subj "/CN=localhost"
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - jellyfin_httpd_ssl_ready | bool
+    - not (jellyfin_localhost_cert_stat.stat.exists | default(false))
+  changed_when: true
+
+- name: Check whether SELinux is enabled on RedHat-family systems
+  ansible.builtin.command: selinuxenabled
+  register: jellyfin_selinux_enabled
+  changed_when: false
+  failed_when: false
+  when: ansible_facts['os_family'] == 'RedHat'
+
+- name: Check SELinux httpd_can_network_connect boolean
+  ansible.builtin.command: getsebool httpd_can_network_connect
+  register: jellyfin_httpd_sebool
+  changed_when: false
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - jellyfin_selinux_enabled.rc == 0
+
+- name: Enable SELinux httpd_can_network_connect for Jellyfin proxy
+  ansible.builtin.command: setsebool -P httpd_can_network_connect 1
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - jellyfin_selinux_enabled.rc == 0
+    - "'--> on' not in (jellyfin_httpd_sebool.stdout | default(''))"
+
+- name: Enable required Apache2 modules on Debian-family systems
+  ansible.builtin.shell: >-
+    a2query -m {{ item }} >/dev/null 2>&1 || a2enmod {{ item }}
+  loop: "{{ ['proxy', 'proxy_http', 'proxy_wstunnel'] + (['ssl', 'rewrite'] if (jellyfin_httpd_ssl_ready | bool) else []) }}"
+  register: jellyfin_a2enmod
+  changed_when: "'Enabling module' in (jellyfin_a2enmod.stdout | default(''))"
+  notify: Reload httpd
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: Deploy Apache virtual host configuration for Jellyfin
+  ansible.builtin.template:
+    src: 99-jellyfin.conf.j2
+    dest: "{{ jellyfin_httpd_conf_dir }}/99-jellyfin.conf"
+    owner: root
+    group: root
+    mode: '0644'
+    setype: "{{ 'httpd_config_t' if ansible_facts['os_family'] == 'RedHat' else omit }}"
+  notify: Reload httpd
+
+- name: Enable Jellyfin Apache2 site on Debian-family systems
+  ansible.builtin.command: a2ensite 99-jellyfin.conf
+  args:
+    creates: /etc/apache2/sites-enabled/99-jellyfin.conf
+  notify: Reload httpd
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: Test Apache configuration syntax
+  ansible.builtin.command: apachectl configtest
+  changed_when: false
+
+- name: Flush handlers before ensuring httpd service state
+  ansible.builtin.meta: flush_handlers
+
+- name: Ensure httpd service is running and enabled
+  ansible.builtin.service:
+    name: "{{ 'apache2' if ansible_facts['os_family'] == 'Debian' else 'httpd' }}"
+    state: started
+    enabled: true

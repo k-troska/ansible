@@ -1,0 +1,55 @@
+---
+- name: Validate Libreswan configuration
+  ansible.builtin.assert:
+    that:
+      - ansible_facts['os_family'] in ['Debian', 'RedHat']
+      - libreswan_endpoint is defined
+      - libreswan_endpoint is match('^[A-Za-z0-9.-]+$')
+      - libreswan_left_address is defined
+      - libreswan_left_address | length > 0
+      - libreswan_lan_ipv4_subnet is defined
+      - libreswan_lan_ipv6_subnet is defined
+      - libreswan_client_ipv4_subnet is defined
+      - libreswan_client_ipv4_pool is defined
+      - libreswan_client_ipv6_subnet is defined
+      - libreswan_client_ipv6_pool is defined
+      - vault_libreswan_psk is defined
+      - vault_libreswan_psk is match('^[A-Fa-f0-9]{64,}$')
+    fail_msg: >-
+      Set a valid VPN endpoint and networks plus a random hexadecimal PSK of at
+      least 64 characters in Ansible Vault. This role supports Debian-family and
+      RedHat-family targets.
+
+- name: Validate Libreswan router firewall configuration
+  ansible.builtin.assert:
+    that:
+      - libreswan_router_firewall_host | length > 0
+      - libreswan_router_firewall_username | length > 0
+      - libreswan_router_firewall_password | length > 0
+      - libreswan_router_firewall_rules | length > 0
+    fail_msg: >-
+      Set vault_orange_router_password in the inventory repo's inventory/group_vars/all/vault.yml along with valid
+      router firewall host, username, and at least one rule.
+  when: libreswan_router_firewall_enabled | bool
+
+- name: Install Libreswan
+  ansible.builtin.include_tasks: install.yml
+
+- name: Configure forwarding
+  ansible.builtin.include_tasks: forwarding.yml
+
+- name: Configure Libreswan
+  ansible.builtin.include_tasks: configure.yml
+
+- name: Configure VPN firewall rules
+  ansible.builtin.include_tasks: firewall.yml
+
+- name: Ensure Libreswan is enabled and running
+  ansible.builtin.service:
+    name: "{{ libreswan_service_name }}"
+    state: started
+    enabled: true
+
+- name: Configure Orange Funbox IPv6 firewall rule keeper
+  ansible.builtin.include_tasks: router_firewall.yml
+  when: libreswan_router_firewall_enabled | bool

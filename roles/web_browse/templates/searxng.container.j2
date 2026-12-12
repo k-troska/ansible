@@ -1,0 +1,23 @@
+[Unit]
+Description=SearXNG Metasearch Engine (Podman Quadlet)
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+Image={{ web_browse_searxng_image }}
+ContainerName={{ web_browse_searxng_container_name }}
+Network={{ web_browse_network_name }}.network
+{% if web_browse_searxng_auto_update | bool %}
+AutoUpdate=registry
+{% endif %}
+Environment=SEARXNG_BASE_URL={{ 'https' if web_browse_httpd_enabled | bool else 'http' }}://{{ web_browse_httpd_server_name }}{{ web_browse_searxng_subpath }}/
+Volume={{ web_browse_searxng_config_dir }}:/etc/searxng:Z
+Volume={{ web_browse_searxng_data_dir }}:/var/cache/searxng:Z
+PublishPort={{ web_browse_searxng_bind_address }}:{{ web_browse_searxng_port | int }}:8080
+
+[Service]
+Restart=always
+TimeoutStartSec=90
+
+[Install]
+WantedBy=multi-user.target default.target

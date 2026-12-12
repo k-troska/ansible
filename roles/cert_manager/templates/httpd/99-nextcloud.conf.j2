@@ -1,0 +1,36 @@
+# Managed by Ansible (cert_manager)
+
+<VirtualHost *:80>
+    ServerName {{ cert_manager_nextcloud_name }}
+
+    RewriteEngine On
+    RewriteCond %{HTTPS} off
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+</VirtualHost>
+
+<VirtualHost *:443>
+    ServerName {{ cert_manager_nextcloud_name }}
+    DocumentRoot /usr/share/nextcloud
+
+    SSLEngine on
+    SSLCertificateFile /etc/letsencrypt/live/nextcloud/fullchain.pem
+    SSLCertificateKeyFile /etc/letsencrypt/live/nextcloud/privkey.pem
+
+    # Security protocols & ciphers
+    SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1
+    SSLCipherSuite HIGH:!aNULL:!MD5:!3DES
+
+    <IfModule mod_headers.c>
+        Header always set Strict-Transport-Security "max-age=15552000; includeSubDomains"
+    </IfModule>
+
+    Alias /assets /var/lib/nextcloud/assets
+    Alias /apps-appstore /var/lib/nextcloud/apps
+
+    <Directory /usr/share/nextcloud>
+        Require all granted
+        AllowOverride All
+        Options FollowSymLinks MultiViews
+    </Directory>
+</VirtualHost>
+

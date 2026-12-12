@@ -1,0 +1,20 @@
+---
+- name: Deploy SearXNG settings.yml
+  ansible.builtin.template:
+    src: searxng-settings.yml.j2
+    dest: "{{ web_browse_searxng_config_dir }}/settings.yml"
+    owner: "{{ web_browse_searxng_uid }}"
+    group: "{{ web_browse_searxng_gid }}"
+    mode: '0640'
+  no_log: true
+  notify: Restart searxng service
+
+- name: Deploy Crawl4AI environment file
+  ansible.builtin.template:
+    src: crawl4ai.env.j2
+    dest: "{{ web_browse_crawl4ai_env_file }}"
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+  notify: Restart crawl4ai service

@@ -1,0 +1,54 @@
+---
+- name: Ensure Podman Quadlet systemd directory exists
+  ansible.builtin.file:
+    path: /etc/containers/systemd
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Deploy web_browse Podman network Quadlet
+  ansible.builtin.template:
+    src: web-browse.network.j2
+    dest: "/etc/containers/systemd/{{ web_browse_network_name }}.network"
+    owner: root
+    group: root
+    mode: '0644'
+  notify:
+    - Reload systemd daemon
+    - Restart searxng service
+    - Restart crawl4ai service
+
+- name: Deploy SearXNG Podman container Quadlet
+  ansible.builtin.template:
+    src: searxng.container.j2
+    dest: "/etc/containers/systemd/{{ web_browse_searxng_service_name }}.container"
+    owner: root
+    group: root
+    mode: '0644'
+  notify:
+    - Reload systemd daemon
+    - Restart searxng service
+
+- name: Deploy Crawl4AI Podman container Quadlet
+  ansible.builtin.template:
+    src: crawl4ai.container.j2
+    dest: "/etc/containers/systemd/{{ web_browse_crawl4ai_service_name }}.container"
+    owner: root
+    group: root
+    mode: '0644'
+  notify:
+    - Reload systemd daemon
+    - Restart crawl4ai service
+
+- name: Flush handlers before starting web_browse services
+  ansible.builtin.meta: flush_handlers
+
+- name: Ensure web_browse Quadlet services are enabled and started
+  ansible.builtin.systemd:
+    name: "{{ item }}.service"
+    enabled: "{{ web_browse_service_enabled | bool }}"
+    state: "{{ web_browse_service_state }}"
+  loop:
+    - "{{ web_browse_searxng_service_name }}"
+    - "{{ web_browse_crawl4ai_service_name }}"

@@ -1,0 +1,18 @@
+---
+- name: Deploy iLO configuration file
+  ansible.builtin.template:
+    src: ilo.conf.j2
+    dest: "{{ ilo_deployer_config_path }}"
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+
+- name: Deploy iLO Redfish Python updater script
+  ansible.builtin.template:
+    src: deploy-ilo.py.j2
+    dest: "{{ ilo_deployer_script_path }}"
+    owner: root
+    group: root
+    mode: '0755'
+

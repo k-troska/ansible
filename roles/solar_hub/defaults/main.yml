@@ -1,0 +1,81 @@
+---
+# Service account and filesystem layout
+solar_hub_user: "solar-hub"
+solar_hub_group: "solar-hub"
+solar_hub_src_dir: "/opt/solar-hub/src"
+solar_hub_config_dir: "/etc/solar-hub"
+solar_hub_config_file: "{{ solar_hub_config_dir }}/config.yml"
+solar_hub_data_dir: "/var/lib/solar-hub"
+
+# Container build/install method: local_build | git_build | image
+solar_hub_install_method: "image"
+solar_hub_local_src: "/home/user/Projects/solar-hub"
+solar_hub_git_repo: "https://github.com/example/solar-hub.git"
+solar_hub_git_version: "main"
+solar_hub_image: "ghcr.io/example/solar-hub:latest"
+solar_hub_registry_login: false
+solar_hub_registry_host: "ghcr.io"
+solar_hub_registry_username: ""
+solar_hub_registry_password: ""
+solar_hub_auto_update: false
+
+# Podman Quadlet & networking
+solar_hub_service_name: "solar-hub"
+solar_hub_container_name: "solar-hub"
+solar_hub_network_name: "solar-hub"
+solar_hub_network_subnet: "10.99.0.0/24"
+solar_hub_bind_address: "127.0.0.1"
+solar_hub_port: 8000
+solar_hub_service_enabled: true
+solar_hub_service_state: "started"
+
+# PostgreSQL integration: auto | true | false
+solar_hub_enable_postgres: "auto"
+solar_hub_pg_host: "auto"
+solar_hub_pg_port: 5432
+solar_hub_db_name: "solar_hub"
+solar_hub_db_user: "solar_hub"
+solar_hub_db_password: ""
+solar_hub_sqlite_path: "/data/sigen_energy.db"
+
+# Location & PV system
+# REQUIRED per site - role defaults intentionally carry no personal site data.
+# Define solar_hub_location in the inventory repo's group_vars (e.g. inventory/group_vars/solar_hub.yml);
+# the play fails fast (see tasks/main.yml) when it is missing.
+# Example:
+# solar_hub_location:
+#   latitude: 51.5074    # London
+#   longitude: -0.1278
+#   timezone: "Europe/London"
+
+solar_hub_pv_system:
+  capacity_kw: 6.37
+  surface_tilt: 40.0
+  surface_azimuth: 225.0
+
+# Sigenergy Modbus settings (writes disabled by default)
+solar_hub_sigen_enabled: true
+solar_hub_sigen_host: "192.0.2.94"
+solar_hub_sigen_port: 502
+solar_hub_sigen_plant_slave_id: 247
+solar_hub_sigen_inverter_slave_id: 1
+solar_hub_sigen_timeout_ms: 5000
+solar_hub_sigen_inter_frame_delay_ms: 35
+solar_hub_sigen_cache_ttl_secs: 3
+solar_hub_sigen_allow_writes: false
+solar_hub_sigen_allow_dangerous_writes: false
+
+# Built-in scheduler
+solar_hub_scheduler_enabled: true
+solar_hub_scheduler_forecast_interval_secs: 3600
+solar_hub_scheduler_days_ahead: 1
+solar_hub_scheduler_capture_daily_production: true
+solar_hub_scheduler_telemetry_snapshot_interval_secs: 60
+solar_hub_log_level: "info"
+
+# Apache httpd reverse proxy
+solar_hub_httpd_enabled: false
+solar_hub_httpd_server_name: "solar.local.example.com"
+solar_hub_httpd_conf_dir: "{{ '/etc/apache2/sites-available' if ansible_facts['os_family'] == 'Debian' else '/etc/httpd/conf.d' }}"
+solar_hub_httpd_ssl_cert_path: "/etc/letsencrypt/live/solar/fullchain.pem"
+solar_hub_httpd_ssl_key_path: "/etc/letsencrypt/live/solar/privkey.pem"

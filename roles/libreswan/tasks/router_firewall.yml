@@ -1,0 +1,56 @@
+---
+- name: Deploy Libreswan Funbox pinhole script
+  ansible.builtin.copy:
+    src: libreswan-funbox-pinhole.py
+    dest: "{{ libreswan_router_firewall_script_path }}"
+    owner: root
+    group: root
+    mode: '0755'
+  register: libreswan_router_firewall_script
+
+- name: Deploy Libreswan Funbox pinhole configuration
+  ansible.builtin.template:
+    src: libreswan-funbox.json.j2
+    dest: "{{ libreswan_router_firewall_config_path }}"
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+  register: libreswan_router_firewall_config
+
+- name: Deploy Libreswan Funbox pinhole systemd service
+  ansible.builtin.template:
+    src: libreswan-funbox-pinhole.service.j2
+    dest: /etc/systemd/system/libreswan-funbox-pinhole.service
+    owner: root
+    group: root
+    mode: '0644'
+  register: libreswan_router_firewall_service
+  notify: Reload systemd daemon
+
+- name: Deploy Libreswan Funbox pinhole systemd timer
+  ansible.builtin.template:
+    src: libreswan-funbox-pinhole.timer.j2
+    dest: /etc/systemd/system/libreswan-funbox-pinhole.timer
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Reload systemd daemon
+
+- name: Flush systemd daemon-reload before starting Funbox pinhole timer
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start Libreswan Funbox pinhole timer
+  ansible.builtin.systemd:
+    name: libreswan-funbox-pinhole.timer
+    state: started
+    enabled: true
+
+- name: Run Libreswan Funbox pinhole service immediately on deploy or config change
+  ansible.builtin.systemd:
+    name: libreswan-funbox-pinhole.service
+    state: started
+  when: >-
+    libreswan_router_firewall_script.changed
+    or libreswan_router_firewall_config.changed
+    or libreswan_router_firewall_service.changed

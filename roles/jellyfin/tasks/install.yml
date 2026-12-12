@@ -1,0 +1,79 @@
+---
+- name: Check RPM Fusion repositories on Fedora
+  ansible.builtin.command: rpm -q rpmfusion-free-release rpmfusion-nonfree-release
+  register: jellyfin_rpmfusion_check
+  changed_when: false
+  failed_when: false
+  when:
+    - jellyfin_install_rpmfusion | bool
+    - ansible_facts['distribution'] == 'Fedora'
+
+- name: Enable RPM Fusion Free and Nonfree repositories on Fedora
+  ansible.builtin.dnf:
+    name:
+      - "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-{{ ansible_facts['distribution_major_version'] }}.noarch.rpm"
+      - "https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-{{ ansible_facts['distribution_major_version'] }}.noarch.rpm"
+    state: present
+    disable_gpg_check: true
+  when:
+    - jellyfin_install_rpmfusion | bool
+    - ansible_facts['distribution'] == 'Fedora'
+    - jellyfin_rpmfusion_check.rc != 0
+
+- name: Install Jellyfin package on RedHat-family systems
+  ansible.builtin.dnf:
+    name: jellyfin
+    state: present
+  when: ansible_facts['os_family'] == 'RedHat'
+
+- name: Install Jellyfin package on Debian-family systems
+  ansible.builtin.apt:
+    name: jellyfin
+    state: present
+    update_cache: true
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: Check existing Jellyfin library paths
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop: "{{ jellyfin_libraries | map(attribute='paths') | flatten | unique }}"
+  register: jellyfin_lib_path_stats
+
+- name: Ensure missing Jellyfin library directories exist without altering existing paths
+  ansible.builtin.file:
+    path: "{{ item.item }}"
+    state: directory
+    owner: jellyfin
+    group: jellyfin
+    mode: '0775'
+  loop: "{{ jellyfin_lib_path_stats.results }}"
+  when: not (item.stat.exists | default(false))
+
+- name: Ensure Jellyfin systemd drop-in directory exists
+  ansible.builtin.file:
+    path: "/etc/systemd/system/{{ jellyfin_service_name }}.service.d"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Deploy Jellyfin systemd mount dependencies drop-in
+  ansible.builtin.template:
+    src: 10-mounts.conf.j2
+    dest: "/etc/systemd/system/{{ jellyfin_service_name }}.service.d/10-mounts.conf"
+    owner: root
+    group: root
+    mode: '0644'
+  notify:
+    - Reload systemd daemon
+    - Restart jellyfin service
+  when: (jellyfin_libraries | selectattr('paths', 'defined') | map(attribute='paths') | flatten | unique | length) > 0
+
+- name: Flush handlers before ensuring Jellyfin service is running
+  ansible.builtin.meta: flush_handlers
+
+- name: Ensure Jellyfin service is enabled and running
+  ansible.builtin.systemd:
+    name: "{{ jellyfin_service_name }}"
+    enabled: true
+    state: started

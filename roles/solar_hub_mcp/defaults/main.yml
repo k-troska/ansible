@@ -1,0 +1,61 @@
+---
+solar_hub_mcp_user: "solar-hub-mcp"
+solar_hub_mcp_group: "solar-hub-mcp"
+solar_hub_mcp_src_dir: "/opt/solar-hub-mcp/src"
+solar_hub_mcp_config_dir: "/etc/solar-hub-mcp"
+solar_hub_mcp_config_file: "{{ solar_hub_mcp_config_dir }}/config.yaml"
+
+solar_hub_mcp_install_method: "image"
+solar_hub_mcp_local_src: "/home/user/Projects/solar-hub-mcp"
+solar_hub_mcp_git_repo: "https://github.com/example/solar-hub-mcp.git"
+solar_hub_mcp_git_version: "main"
+solar_hub_mcp_image: "ghcr.io/example/solar-hub-mcp:latest"
+solar_hub_mcp_registry_login: false
+solar_hub_mcp_registry_host: "ghcr.io"
+solar_hub_mcp_registry_username: ""
+solar_hub_mcp_registry_password: ""
+solar_hub_mcp_auto_update: false
+
+solar_hub_mcp_service_name: "solar-hub-mcp"
+solar_hub_mcp_container_name: "solar-hub-mcp"
+solar_hub_mcp_network_name: "solar-hub"
+solar_hub_mcp_bind_address: "127.0.0.1"
+solar_hub_mcp_port: 8767
+solar_hub_mcp_path: "/mcp"
+solar_hub_mcp_log_level: "info"
+solar_hub_mcp_service_enabled: true
+solar_hub_mcp_service_state: "started"
+
+solar_hub_mcp_api_url: "http://solar-hub:8000"
+solar_hub_mcp_timeout_secs: 30
+solar_hub_mcp_control_enabled: false
+solar_hub_mcp_allow_raw_writes: false
+
+solar_hub_mcp_dev_mode: false
+solar_hub_mcp_dev_database_url: null
+solar_hub_mcp_dev_max_rows: 500
+
+solar_hub_mcp_httpd_enabled: true
+solar_hub_mcp_server_name: "solar.local.example.com"
+solar_hub_mcp_httpd_conf_dir: "{{ '/etc/apache2/sites-available' if ansible_facts['os_family'] == 'Debian' else '/etc/httpd/conf.d' }}"
+solar_hub_mcp_httpd_include_dir: "{{ solar_hub_mcp_httpd_conf_dir }}/solar-hub.d"
+solar_hub_mcp_httpd_snippet_path: "{{ solar_hub_mcp_httpd_include_dir }}/mcp.conf"
+solar_hub_mcp_httpd_proxy_timeout: 3600
+
+solar_hub_mcp_enable_dns_rebinding_protection: true
+solar_hub_mcp_allowed_hosts:
+  - "{{ solar_hub_mcp_server_name }}"
+  - "{{ solar_hub_mcp_server_name }}:*"
+  - "127.0.0.1"
+  - "127.0.0.1:*"
+  - "localhost"
+  - "localhost:*"
+  - "[::1]"
+  - "[::1]:*"
+solar_hub_mcp_allowed_origins:
+  - "https://{{ solar_hub_mcp_server_name }}"
+  - "http://{{ solar_hub_mcp_server_name }}"
+  - "http://127.0.0.1"
+  - "http://127.0.0.1:*"
+  - "http://localhost"
+  - "http://localhost:*"

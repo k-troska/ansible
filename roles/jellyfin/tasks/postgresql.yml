@@ -1,0 +1,14 @@
+---
+- name: Provision Jellyfin database and user via postgresql role
+  ansible.builtin.include_role:
+    name: postgresql
+    tasks_from: provision_db.yml
+    apply:
+      delegate_to: "{{ groups['postgresql'][0] }}"
+  vars:
+    pg_db_name: "{{ jellyfin_db_name }}"
+    pg_db_user: "{{ jellyfin_db_user }}"
+    pg_db_password: "{{ jellyfin_db_password }}"
+  when:
+    - (groups.get('postgresql', []) | length) > 0
+    - (jellyfin_db_password | default('', true) | length) > 0

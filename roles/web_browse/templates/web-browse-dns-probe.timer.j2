@@ -1,0 +1,10 @@
+[Unit]
+Description=Run web-browse embedded DNS probe every {{ web_browse_dns_probe_interval }}
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec={{ web_browse_dns_probe_interval }}
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

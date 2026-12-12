@@ -1,0 +1,74 @@
+# Guidelines & Conventions for AI Agents and Contributors
+
+This document records architectural conventions, environment constraints, and critical lessons learned to ensure smooth automation and prevent regressions in future runs or edits.
+
+---
+
+## 0. Two-Repo Layout (Code vs Inventory)
+
+- **This repo** contains only Ansible **code**: roles, `site.yml`, `tests/`, `setup-local.sh`, `requirements.yml`.
+- **Inventory, variables, and secrets** live in the sibling private repo `../ansible-inventory/`: `inventory/hosts.ini`, `inventory/group_vars/` (incl. `all/vault.yml`), `vault.example.yml`, its own `ansible.cfg`, and `run.sh`.
+- **Run playbooks via the inventory repo**: `../ansible-inventory/run.sh [ansible-playbook args]` (it cds into the inventory repo so that repo's `ansible.cfg` and inventory win; the playbook/roles come from this repo; `ANSIBLE_CODE_DIR` overrides the sibling path). Running `ansible-playbook site.yml` from this repo has **no inventory** — only `--syntax-check` works there.
+- **No `vars_files:` in plays** — all variables come from inventory-relative `group_vars/` auto-loading in the inventory repo. Never re-add `vars_files:` for `group_vars/`.
+- **Pitfall (verified on ansible-core 2.22):** when both `group_vars/all.yml` and a `group_vars/all/` directory exist, the **directory shadows the file** (the file silently stops loading). Keep the shared file inside the directory: `group_vars/all/all.yml` + `group_vars/all/vault.yml` (alphabetical load order = vault overrides all).
+- **Vault layout:** real secrets at `inventory/group_vars/all/vault.yml` (git-ignored, auto-loaded because it is inside `all/`); `group_vars/vault.example.yml` at the `group_vars/` root is a copy-me template that is deliberately **never auto-loaded** (basename matches no group) — this prevents placeholder values from shadowing real ones.
+- The two `ansible.cfg` files must be kept in sync manually (Ansible loads only one cfg, chosen from CWD/env).
+
+---
+
+## 1. Ansible Conventions & Deprecations
+
+### Fact Referencing: Never Use Top-Level Injected Facts
+- **Rule**: Always reference facts through `ansible_facts['<fact_name>']`, **never** top-level variables like `ansible_os_family` or `ansible_distribution`.
+- **Reason**: Starting with `ansible-core` 2.21+, `INJECT_FACTS_AS_VARS` defaults to `True` with a deprecation warning and will be permanently removed in `ansible-core` 2.24.
+- **Examples**:
+  ```yaml
+  # DO NOT DO THIS:
+  when: ansible_os_family == "RedHat"
+  when: ansible_distribution != "Fedora"
+  name: "{{ 'apache2' if ansible_os_family == 'Debian' else 'httpd' }}"
+
+  # ALWAYS DO THIS:
+  when: ansible_facts['os_family'] == "RedHat"
+  when: ansible_facts['distribution'] != "Fedora"
+  name: "{{ 'apache2' if ansible_facts['os_family'] == 'Debian' else 'httpd' }}"
+  ```
+
+### Ansible Sandbox / Environment Isolation
+- `ansible.cfg` must maintain explicit local directory overrides (`local_tmp = /tmp/ansible-local-tmp`, `remote_tmp = /tmp/ansible-remote-tmp`, and `home = /tmp/ansible-home`) to prevent Ansible from attempting to write to read-only `~/.ansible` or non-writable home directories.
+
+### Use the Project Ansible Virtual Environment
+- Run Ansible syntax checks and other validation with the project virtual environment, for example `./.venv/bin/ansible-playbook site.yml --syntax-check`.
+- If `.venv` has not been created yet, run `./setup-local.sh` first. Do not use a system-installed Ansible executable for testing; its version or collections may differ from the project environment.
+
+---
+
+## 2. Apache `httpd` & `mod_ssl` Gotchas
+
+### RedHat/Fedora `mod_ssl` Fallback Certificate Requirement
+- **Problem**: When `mod_ssl` is installed on RedHat/CentOS/Rocky/AlmaLinux/Fedora, it provides `/etc/httpd/conf.d/ssl.conf`. By default, this file contains `<VirtualHost _default_:443>` which requires `/etc/pki/tls/certs/localhost.crt` and `/etc/pki/tls/private/localhost.key`.
+- If these dummy files do not exist, `apachectl configtest` immediately fails with:
+  `AH00526: Syntax error on line 101 of /etc/httpd/conf.d/ssl.conf: SSLCertificateFile: file '/etc/pki/tls/certs/localhost.crt' does not exist or is empty`
+- **Solution**: Ensure [roles/cert_manager/tasks/prerequisites.yml](roles/cert_manager/tasks/prerequisites.yml) checks for `/etc/pki/tls/certs/localhost.crt` and creates a self-signed fallback certificate using `openssl` before Apache tests or reloads.
+- **Ordering**: Apache SSL virtual hosts (`99-jellyfin.conf`, `99-nextcloud.conf`) must only be deployed **after** certificates have been created on disk in `/etc/letsencrypt/live/`. Deploying virtual hosts referencing non-existent Let's Encrypt certificates will prevent Apache from starting.
+
+---
+
+## 3. Certificate Lifecycle Architecture
+
+### Independent Systemd Units ("One Job Per Cert")
+- Each certificate in `group_vars/all.yml` has its own parameterized systemd timer and service unit (`cert-renew-<name>.timer` and `cert-renew-<name>.service`).
+- Do not combine multiple domain renewals into a single monolithic job; keeping them isolated ensures one service's network or transient downtime (e.g. iLO management controller rebooting) does not prevent other certificates from renewing.
+
+### Certbot Certificate Naming
+- Certbot names certificate directories after `--cert-name <name>`.
+- Therefore, paths in `/etc/letsencrypt/live/` are keyed by `<name>`, e.g., `/etc/letsencrypt/live/nextcloud/fullchain.pem` and `/etc/letsencrypt/live/ilo/privkey.pem`. Ensure hooks and templates point to `/etc/letsencrypt/live/<name>/`, not `<domain>/` when `--cert-name` is used.
+
+---
+
+## 4. Firewall Management (`firewalld` & `ufw`)
+
+### Core-Only Module Compatibility
+- Do not depend on the `ansible.posix` collection for `firewalld` unless guaranteed to be installed in the control environment (`ansible-core` default installation does not bundle external collections).
+- Use `ansible.builtin.command` with `firewall-cmd` (for RedHat/Fedora) and `ufw` (for Debian/Ubuntu) with check/query commands to ensure idempotent execution without relying on `python3-firewall` bindings.
+- Both `https` (port 443) and `http` (port 80) must be opened: `http` is needed so requests to `http://...` can be redirected to `https://...` by Apache instead of timing out at the network level.

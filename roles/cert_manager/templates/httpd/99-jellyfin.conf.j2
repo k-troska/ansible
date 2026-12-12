@@ -1,0 +1,30 @@
+# Managed by Ansible (cert_manager)
+
+<VirtualHost *:80>
+    ServerName {{ cert_manager_jellyfin_name }}
+
+    RewriteEngine On
+    RewriteCond %{HTTPS} off
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+</VirtualHost>
+
+<VirtualHost *:443>
+    ServerName {{ cert_manager_jellyfin_name }}
+    DocumentRoot /usr/share/jellyfin-web
+
+    SSLEngine on
+    SSLCertificateFile /etc/letsencrypt/live/jellyfin/fullchain.pem
+    SSLCertificateKeyFile /etc/letsencrypt/live/jellyfin/privkey.pem
+
+    # Security protocols & ciphers
+    SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1
+    SSLCipherSuite HIGH:!aNULL:!MD5:!3DES
+
+    ProxyPreserveHost On
+    ProxyPass "/.well-known/" "!"
+    ProxyPass "/socket" "ws://{{ cert_manager_jellyfin_proxy_host }}:{{ cert_manager_jellyfin_proxy_port }}/socket"
+    ProxyPassReverse "/socket" "ws://{{ cert_manager_jellyfin_proxy_host }}:{{ cert_manager_jellyfin_proxy_port }}/socket"
+
+    ProxyPass / http://{{ cert_manager_jellyfin_proxy_host }}:{{ cert_manager_jellyfin_proxy_port }}/
+    ProxyPassReverse / http://{{ cert_manager_jellyfin_proxy_host }}:{{ cert_manager_jellyfin_proxy_port }}/
+</VirtualHost>

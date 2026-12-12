@@ -1,0 +1,5 @@
+# Managed by Ansible (jellyfin role)
+[Unit]
+{% for path in jellyfin_libraries | selectattr('paths', 'defined') | map(attribute='paths') | flatten | unique %}
+RequiresMountsFor={{ ('"' ~ path ~ '"') if (' ' in path) else path }}
+{% endfor %}

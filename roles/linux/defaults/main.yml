@@ -1,0 +1,25 @@
+---
+# Baseline OS configuration for Linux hosts.
+# The crypto-policy settings apply only to RedHat-family hosts (Fedora/RHEL
+# crypto-policies); other families skip them (see tasks/main.yml).
+linux_crypto_policy_enabled: true
+
+# Base crypto-policy applied via `update-crypto-policies --set`.
+linux_crypto_policy: FUTURE
+
+# Sub-policy modules applied on top of the base policy. Each entry must have
+# a matching <NAME>.pmod file in this role's files/ directory: these modules
+# are not shipped by the crypto-policies package, so the role distributes
+# them to /etc/crypto-policies/policies/modules/ before applying the policy.
+linux_crypto_policy_subpolicies:
+  - RSA2048
+
+# Effective policy string passed to update-crypto-policies (e.g. FUTURE:RSA2048).
+linux_crypto_policy_effective: "{{ linux_crypto_policy }}{{ ':' ~ (linux_crypto_policy_subpolicies | join(':')) if linux_crypto_policy_subpolicies | length > 0 else '' }}"
+
+# Automatic GPU power cap systemd unit (deployed only when a matching PCI
+# device ID is detected on the host; removed cleanly if absent).
+linux_gpu_power_cap_enabled: true
+linux_gpu_power_cap_service_name: "gpu-power-cap.service"
+linux_gpu_power_cap_pci_device_id: "0x7551"
+linux_gpu_power_cap_microwatts: 210000000

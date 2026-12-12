@@ -1,0 +1,37 @@
+---
+- name: Clean up DDNS installation for decommissioning
+  ansible.builtin.include_tasks: cleanup.yml
+  when: ddns_cleanup_only | bool
+
+- name: Configure DDNS provider and timer
+  when: not ddns_cleanup_only | bool
+  block:
+    - name: Validate DDNS configuration
+      ansible.builtin.assert:
+        that:
+          - ddns_provider in ['ovh']
+          - ddns_domain | length > 0
+          - ddns_zone | length > 0
+          - ddns_ovh_endpoint | default('') in ['ovh-eu', 'ovh-us', 'ovh-ca', 'ovh-asia']
+          - ddns_ovh_application_key | default('') | length > 0
+          - ddns_ovh_application_secret | default('') | length > 0
+          - ddns_ovh_consumer_key | default('') | length > 0
+          - (ddns_update_ipv4 | bool) or (ddns_update_ipv6 | bool)
+        fail_msg: >-
+          Configure a supported ddns_provider, ddns_domain, ddns_zone, and valid
+          OVH credentials for the DDNS host group.
+
+    - name: Install DDNS runtime dependency
+      ansible.builtin.package:
+        name: python3-requests
+        state: present
+
+    - name: Remove legacy OVH DDNS installation
+      ansible.builtin.include_tasks: legacy_cleanup.yml
+
+    - name: Configure OVH provider
+      ansible.builtin.include_tasks: providers/ovh.yml
+      when: ddns_provider == 'ovh'
+
+    - name: Configure generic DDNS systemd units
+      ansible.builtin.include_tasks: systemd.yml

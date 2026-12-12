@@ -1,0 +1,32 @@
+# Managed by Ansible (solar_hub_mcp role)
+transport:
+  type: streamable-http
+  host: "0.0.0.0"
+  port: {{ solar_hub_mcp_port | int }}
+  path: "{{ solar_hub_mcp_path }}"
+
+solar_hub:
+  api_url: "{{ solar_hub_mcp_api_url }}"
+  timeout_secs: {{ solar_hub_mcp_timeout_secs | int }}
+
+control:
+  enabled: {{ solar_hub_mcp_control_enabled | bool | lower }}
+  allow_raw_writes: {{ solar_hub_mcp_allow_raw_writes | bool | lower }}
+
+security:
+  enable_dns_rebinding_protection: {{ solar_hub_mcp_enable_dns_rebinding_protection | bool | lower }}
+  allowed_hosts:
+{% for h in solar_hub_mcp_allowed_hosts %}
+    - "{{ h }}"
+{% endfor %}
+  allowed_origins:
+{% for o in solar_hub_mcp_allowed_origins %}
+    - "{{ o }}"
+{% endfor %}
+
+dev:
+  enabled: {{ solar_hub_mcp_dev_mode | bool | lower }}
+  database_url: {{ solar_hub_mcp_dev_database_url | to_json }}
+  max_rows: {{ solar_hub_mcp_dev_max_rows | int }}
+
+log_level: "{{ solar_hub_mcp_log_level }}"

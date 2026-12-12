@@ -1,0 +1,14 @@
+[Unit]
+Description=Maintain IPv6 firewall rules for Libreswan on Orange Funbox router
+After=network-online.target {{ libreswan_service_name }}.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart={{ libreswan_router_firewall_script_path }} --config {{ libreswan_router_firewall_config_path }}
+User=root
+Group=root
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict

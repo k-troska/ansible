@@ -1,0 +1,29 @@
+---
+- name: Validate web_browse role variables
+  ansible.builtin.assert:
+    that:
+      - web_browse_service_state in ['started', 'stopped']
+      - web_browse_searxng_secret_key | length > 0
+      - web_browse_crawl4ai_api_token | length > 0
+      - web_browse_searxng_subpath.startswith('/')
+      - not web_browse_searxng_subpath.endswith('/')
+    fail_msg: "Invalid web_browse role configuration"
+
+- name: Install Podman and pull web_browse container images
+  ansible.builtin.include_tasks: install.yml
+
+- name: Configure SearXNG and Crawl4AI settings
+  ansible.builtin.include_tasks: configure.yml
+
+- name: Deploy web_browse Podman Quadlet units
+  ansible.builtin.include_tasks: quadlet.yml
+
+- name: Register web_browse bridge subnet in firewalld trusted zone
+  ansible.builtin.include_tasks: firewall.yml
+
+- name: Deploy web_browse embedded DNS watchdog
+  ansible.builtin.include_tasks: dns_probe.yml
+
+- name: Configure Apache httpd reverse proxy for web_browse
+  ansible.builtin.include_tasks: httpd.yml
+  when: web_browse_httpd_enabled | bool

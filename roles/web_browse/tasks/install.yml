@@ -1,0 +1,63 @@
+---
+- name: Install Podman on RedHat-family systems
+  ansible.builtin.dnf:
+    name: podman
+    state: present
+  when: ansible_facts['os_family'] == 'RedHat'
+
+- name: Install Podman on Debian-family systems
+  ansible.builtin.apt:
+    name: podman
+    state: present
+    update_cache: true
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: Ensure web_browse directories exist
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ web_browse_searxng_config_dir }}", owner: "{{ web_browse_searxng_uid }}", group: "{{ web_browse_searxng_gid }}", mode: "0750" }
+    - { path: "{{ web_browse_searxng_data_dir }}", owner: "{{ web_browse_searxng_uid }}", group: "{{ web_browse_searxng_gid }}", mode: "0750" }
+    - { path: "{{ web_browse_crawl4ai_config_dir }}", owner: "root", group: "root", mode: "0750" }
+
+- name: Inspect current local SearXNG image ID
+  ansible.builtin.command:
+    cmd: "podman image inspect --format '{{ '{{' }}.Id{{ '}}' }}' {{ web_browse_searxng_image }}"
+  register: web_browse_searxng_image_before
+  changed_when: false
+  failed_when: false
+
+- name: Pull SearXNG container image
+  ansible.builtin.command:
+    cmd: "podman pull {{ web_browse_searxng_image }}"
+  changed_when: false
+
+- name: Inspect pulled SearXNG image ID
+  ansible.builtin.command:
+    cmd: "podman image inspect --format '{{ '{{' }}.Id{{ '}}' }}' {{ web_browse_searxng_image }}"
+  register: web_browse_searxng_image_after
+  changed_when: "(web_browse_searxng_image_before.stdout | default('')) != (web_browse_searxng_image_after.stdout | default(''))"
+  notify: Restart searxng service
+
+- name: Inspect current local Crawl4AI image ID
+  ansible.builtin.command:
+    cmd: "podman image inspect --format '{{ '{{' }}.Id{{ '}}' }}' {{ web_browse_crawl4ai_image }}"
+  register: web_browse_crawl4ai_image_before
+  changed_when: false
+  failed_when: false
+
+- name: Pull Crawl4AI container image
+  ansible.builtin.command:
+    cmd: "podman pull {{ web_browse_crawl4ai_image }}"
+  changed_when: false
+
+- name: Inspect pulled Crawl4AI image ID
+  ansible.builtin.command:
+    cmd: "podman image inspect --format '{{ '{{' }}.Id{{ '}}' }}' {{ web_browse_crawl4ai_image }}"
+  register: web_browse_crawl4ai_image_after
+  changed_when: "(web_browse_crawl4ai_image_before.stdout | default('')) != (web_browse_crawl4ai_image_after.stdout | default(''))"
+  notify: Restart crawl4ai service

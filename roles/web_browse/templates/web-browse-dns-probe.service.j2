@@ -1,0 +1,7 @@
+[Unit]
+Description=Probe web-browse embedded DNS through {{ web_browse_crawl4ai_container_name }}
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/web-browse-dns-probe.sh

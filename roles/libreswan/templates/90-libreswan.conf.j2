@@ -1,0 +1,6 @@
+net.ipv4.ip_forward = 1
+net.ipv6.conf.all.forwarding = 1
+net.ipv6.conf.default.forwarding = 1
+{% if libreswan_ipv6_uplink_interface | default('') | length > 0 %}
+net.ipv6.conf.{{ libreswan_ipv6_uplink_interface }}.accept_ra = 2
+{% endif %}

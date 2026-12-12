@@ -1,0 +1,300 @@
+---
+- name: Install anijell OS prerequisites on RedHat-family systems
+  ansible.builtin.dnf:
+    name: "{{ ['acl', 'python3', 'python3-pip', 'python3-packaging', 'rsync'] + (['git'] if anijell_install_method == 'git' else []) }}"
+    state: present
+  when: ansible_facts['os_family'] == 'RedHat'
+
+- name: Install anijell OS prerequisites on Debian-family systems
+  ansible.builtin.apt:
+    name: "{{ ['acl', 'python3', 'python3-venv', 'python3-pip', 'python3-packaging', 'rsync'] + (['git'] if anijell_install_method == 'git' else []) }}"
+    state: present
+    update_cache: true
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: Check whether ffmpeg and ffprobe are already installed
+  ansible.builtin.shell: >-
+    command -v {{ anijell_ingest_ffmpeg | quote }} >/dev/null 2>&1 &&
+    command -v {{ anijell_ingest_ffprobe | quote }} >/dev/null 2>&1
+  register: anijell_ffmpeg_present
+  changed_when: false
+  failed_when: false
+  when: anijell_install_ffmpeg | bool
+
+- name: Install ffmpeg on Debian-family systems when missing
+  ansible.builtin.apt:
+    name: ffmpeg
+    state: present
+  when:
+    - anijell_install_ffmpeg | bool
+    - ansible_facts['os_family'] == 'Debian'
+    - anijell_ffmpeg_present.rc != 0
+
+- name: Check if full ffmpeg package is available on RedHat-family systems
+  ansible.builtin.command: dnf -q list --available ffmpeg
+  register: anijell_dnf_ffmpeg_avail
+  changed_when: false
+  failed_when: false
+  when:
+    - anijell_install_ffmpeg | bool
+    - ansible_facts['os_family'] == 'RedHat'
+    - anijell_ffmpeg_present.rc != 0
+
+- name: Install ffmpeg on RedHat-family systems when missing
+  ansible.builtin.dnf:
+    name: "{{ 'ffmpeg' if anijell_dnf_ffmpeg_avail.rc == 0 else 'ffmpeg-free' }}"
+    state: present
+  when:
+    - anijell_install_ffmpeg | bool
+    - ansible_facts['os_family'] == 'RedHat'
+    - anijell_ffmpeg_present.rc != 0
+
+- name: Ensure anijell system group exists
+  ansible.builtin.group:
+    name: "{{ anijell_group }}"
+    system: true
+    state: present
+
+- name: Read system groups to resolve available supplementary GPU and service groups
+  ansible.builtin.getent:
+    database: group
+
+- name: Compute available supplementary groups for anijell user
+  ansible.builtin.set_fact:
+    anijell_effective_supplementary_groups: >-
+      {{
+        ((['render', 'video'] + (anijell_extra_groups | default([])) + (anijell_discovered_extra_groups | default([]))) | unique)
+        | select('in', ansible_facts['getent_group'].keys() | list)
+        | list
+      }}
+
+- name: Ensure anijell system user exists
+  ansible.builtin.user:
+    name: "{{ anijell_user }}"
+    group: "{{ anijell_group }}"
+    groups: "{{ anijell_effective_supplementary_groups }}"
+    append: true
+    system: true
+    shell: /sbin/nologin
+    home: "{{ anijell_data_dir }}"
+    create_home: false
+    state: present
+
+- name: Ensure base installation and source directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+  loop:
+    - "{{ anijell_install_dir }}"
+    - "{{ anijell_src_dir }}"
+    - "{{ anijell_src_dir }}/src"
+
+- name: Ensure frontend directory exists
+  ansible.builtin.file:
+    path: "{{ anijell_frontend_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+    setype: "{{ 'httpd_sys_content_t' if (anijell_httpd_enabled | bool and ansible_facts['os_family'] == 'RedHat') else omit }}"
+
+- name: Ensure anijell configuration directory exists
+  ansible.builtin.file:
+    path: "{{ anijell_config_dir }}"
+    state: directory
+    owner: root
+    group: "{{ anijell_group }}"
+    mode: '0750'
+
+- name: Ensure anijell data and cache directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ anijell_user }}"
+    group: "{{ anijell_group }}"
+    mode: '0750'
+  loop:
+    - "{{ anijell_data_dir }}"
+    - "{{ anijell_data_dir }}/.cache"
+    - "{{ anijell_cache_dir }}"
+
+- name: Ensure anijell-owned runtime directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ anijell_user }}"
+    group: "{{ anijell_group }}"
+    mode: '0750'
+  loop: >-
+    {{
+      (
+        ([] if (anijell_transmission_colocated | default(false) | bool) else [anijell_effective_torrent_output_dir, anijell_effective_ingest_watch_dir])
+        + ([anijell_ingest_original_dir] if (anijell_ingest_original_dir | default('', true) | length > 0) else [])
+      ) | unique
+    }}
+  when: anijell_manage_runtime_dirs | bool
+
+- name: Ensure local library directories exist when managed
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ anijell_user }}"
+    group: "{{ anijell_group }}"
+    mode: '0755'
+  loop: "{{ anijell_effective_acl_paths | default([]) }}"
+  when:
+    - anijell_manage_library_root_dir | bool
+    - (anijell_effective_acl_paths | default([]) | length) > 0
+
+- name: Check colocated local library directories before applying ACLs
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  register: anijell_library_root_stats
+  loop: "{{ anijell_effective_acl_paths | default([]) }}"
+  when:
+    - anijell_manage_library_acl | bool
+    - anijell_jellyfin_colocated | bool
+    - (anijell_effective_acl_paths | default([]) | length) > 0
+
+- name: Inspect existing ACLs on colocated local library directories
+  ansible.builtin.command:
+    argv:
+      - getfacl
+      - -p
+      - "{{ item.item }}"
+  register: anijell_library_root_acls
+  loop: "{{ anijell_library_root_stats.results | default([]) }}"
+  changed_when: false
+  failed_when: false
+  when:
+    - anijell_manage_library_acl | bool
+    - anijell_jellyfin_colocated | bool
+    - item.stat.isdir | default(false)
+
+- name: Grant anijell write ACL and jellyfin read ACL on colocated local library directories
+  ansible.builtin.shell: |
+    setfacl -R -m u:{{ anijell_user }}:rwX,u:jellyfin:rX {{ item.item.item | quote }}
+    find {{ item.item.item | quote }} -type d -exec setfacl -m d:u:{{ anijell_user }}:rwX,d:u:jellyfin:rX {} +
+  loop: "{{ anijell_library_root_acls.results | default([]) }}"
+  when:
+    - anijell_manage_library_acl | bool
+    - anijell_jellyfin_colocated | bool
+    - not (item.skipped | default(false))
+    - >-
+      ('user:' ~ anijell_user ~ ':rwx') not in (item.stdout | default(''))
+      or ('default:user:' ~ anijell_user ~ ':rwx') not in (item.stdout | default(''))
+
+- name: Sync anijell source files from local checkout
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: '0644'
+    directory_mode: '0755'
+  loop:
+    - src: "{{ anijell_local_src }}/pyproject.toml"
+      dest: "{{ anijell_src_dir }}/pyproject.toml"
+    - src: "{{ anijell_local_src }}/README.md"
+      dest: "{{ anijell_src_dir }}/README.md"
+    - src: "{{ anijell_local_src }}/src/anijell"
+      dest: "{{ anijell_src_dir }}/src/"
+  register: anijell_src_sync
+  when: anijell_install_method == 'local'
+
+- name: Sync anijell frontend assets from local checkout
+  ansible.builtin.copy:
+    src: "{{ anijell_local_src }}/frontend/"
+    dest: "{{ anijell_frontend_dir }}/"
+    owner: root
+    group: root
+    mode: '0644'
+    directory_mode: '0755'
+    setype: "{{ 'httpd_sys_content_t' if (anijell_httpd_enabled | bool and ansible_facts['os_family'] == 'RedHat') else omit }}"
+  when: anijell_install_method == 'local'
+
+- name: Clone anijell source repository
+  ansible.builtin.git:
+    repo: "{{ anijell_git_repo }}"
+    dest: "{{ anijell_src_dir }}"
+    version: "{{ anijell_git_version }}"
+  register: anijell_git_sync
+  when: anijell_install_method == 'git'
+
+- name: Copy anijell frontend assets from cloned repository
+  ansible.builtin.copy:
+    src: "{{ anijell_src_dir }}/frontend/"
+    dest: "{{ anijell_frontend_dir }}/"
+    remote_src: true
+    owner: root
+    group: root
+    mode: '0644'
+    directory_mode: '0755'
+    setype: "{{ 'httpd_sys_content_t' if (anijell_httpd_enabled | bool and ansible_facts['os_family'] == 'RedHat') else omit }}"
+  when: anijell_install_method == 'git'
+
+- name: Create Python virtual environment for anijell
+  ansible.builtin.command:
+    cmd: "python3 -m venv {{ anijell_venv_dir }}"
+    creates: "{{ anijell_venv_dir }}/bin/python"
+
+- name: Check if anijell CLI is already installed in virtualenv
+  ansible.builtin.stat:
+    path: "{{ anijell_venv_dir }}/bin/anijell"
+  register: anijell_bin_stat
+
+- name: Check whether psycopg is installed when PostgreSQL is enabled
+  ansible.builtin.command: "{{ anijell_venv_dir }}/bin/python -c 'import psycopg'"
+  register: anijell_psycopg_check
+  changed_when: false
+  failed_when: false
+  when:
+    - anijell_use_postgres | bool
+    - anijell_bin_stat.stat.exists
+
+- name: Compute anijell pip package specification
+  ansible.builtin.set_fact:
+    anijell_package_spec: >-
+      {{
+        (anijell_src_dir if anijell_install_method in ['local', 'git'] else anijell_pip_package)
+        ~ ('[postgres]' if (anijell_use_postgres | bool) else '')
+      }}
+
+- name: Install anijell package from local or git source into virtualenv
+  ansible.builtin.pip:
+    name: "{{ anijell_package_spec }}"
+    virtualenv: "{{ anijell_venv_dir }}"
+    state: present
+  when:
+    - anijell_install_method in ['local', 'git']
+    - not anijell_bin_stat.stat.exists
+
+- name: Reinstall anijell package when source files or PostgreSQL extra changed
+  ansible.builtin.pip:
+    name: "{{ anijell_package_spec }}"
+    virtualenv: "{{ anijell_venv_dir }}"
+    extra_args: "{{ '--force-reinstall' if (anijell_psycopg_check is defined and anijell_psycopg_check.rc is defined and anijell_psycopg_check.rc != 0) else '--no-deps --force-reinstall' }}"
+    state: present
+  notify: Restart anijell service
+  when:
+    - anijell_install_method in ['local', 'git']
+    - anijell_bin_stat.stat.exists
+    - (anijell_src_sync is defined and anijell_src_sync is changed) or
+      (anijell_git_sync is defined and anijell_git_sync is changed) or
+      (anijell_psycopg_check is defined and anijell_psycopg_check.rc is defined and anijell_psycopg_check.rc != 0)
+
+- name: Install anijell package from PyPI into virtualenv
+  ansible.builtin.pip:
+    name: "{{ anijell_package_spec }}"
+    virtualenv: "{{ anijell_venv_dir }}"
+    state: present
+  when: anijell_install_method == 'pip'
+
+- name: Create system-wide symlink for anijell CLI
+  ansible.builtin.file:
+    src: "{{ anijell_venv_dir }}/bin/anijell"
+    dest: "{{ anijell_bin_symlink }}"
+    state: link

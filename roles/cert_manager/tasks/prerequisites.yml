@@ -1,0 +1,72 @@
+---
+- name: Install prerequisites on Debian/Ubuntu
+  ansible.builtin.apt:
+    name:
+      - certbot
+      - python3-certbot-dns-ovh
+      - python3-requests
+      - openssl
+      - curl
+    state: present
+    update_cache: true
+  when: ansible_facts['os_family'] == "Debian"
+
+- name: Install EPEL on RHEL/CentOS/Rocky/AlmaLinux
+  ansible.builtin.package:
+    name: epel-release
+    state: present
+  when: ansible_facts['os_family'] == "RedHat" and ansible_facts['distribution'] != "Fedora"
+  ignore_errors: true
+
+- name: Install prerequisites on RedHat/Fedora/Rocky/AlmaLinux
+  ansible.builtin.dnf:
+    name:
+      - certbot
+      - python3-certbot-dns-ovh
+      - python3-requests
+      - openssl
+      - curl
+      - mod_ssl
+      - firewalld
+    state: present
+  when: ansible_facts['os_family'] == "RedHat"
+
+- name: Ensure /etc/letsencrypt directory exists
+  ansible.builtin.file:
+    path: "{{ certbot_config_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Check if Apache fallback localhost SSL certificate exists
+  ansible.builtin.stat:
+    path: /etc/pki/tls/certs/localhost.crt
+  register: localhost_cert_stat
+  when: ansible_facts['os_family'] == "RedHat"
+
+- name: Ensure /etc/pki/tls directories exist
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "/etc/pki/tls/certs", mode: "0755" }
+    - { path: "/etc/pki/tls/private", mode: "0700" }
+  when:
+    - ansible_facts['os_family'] == "RedHat"
+    - not localhost_cert_stat.stat.exists
+
+- name: Generate fallback localhost certificate for Apache mod_ssl
+  ansible.builtin.command: >
+    openssl req -x509 -nodes -days 3650 -newkey rsa:2048
+    -keyout /etc/pki/tls/private/localhost.key
+    -out /etc/pki/tls/certs/localhost.crt
+    -subj "/CN=localhost"
+  when:
+    - ansible_facts['os_family'] == "RedHat"
+    - not localhost_cert_stat.stat.exists
+  changed_when: true
+

@@ -1,0 +1,20 @@
+---
+- name: Test anijell and anijell_mcp roles on Fedora 44 Server
+  hosts: all
+  become: true
+  gather_facts: true
+  vars:
+    anijell_install_method: "local"
+    anijell_local_src: "{{ lookup('ansible.builtin.env', 'ANIJELL_SRC') | default('/home/user/Projects/anijell', true) }}"
+    anijell_httpd_enabled: true
+    anijell_daemon_run_on_startup: false
+    anijell_daemon_rss_interval_seconds: 0
+    anijell_daemon_ingest_interval_seconds: 0
+    anijell_mcp_install_method: "local"
+    anijell_mcp_local_src: "{{ lookup('ansible.builtin.env', 'ANIJELL_MCP_SRC') | default('/home/user/Projects/anijell-mcp', true) }}"
+    anijell_mcp_anijell_install_method: "local"
+    anijell_mcp_anijell_local_src: "{{ lookup('ansible.builtin.env', 'ANIJELL_SRC') | default('/home/user/Projects/anijell', true) }}"
+    anijell_mcp_httpd_enabled: true
+  roles:
+    - role: anijell
+    - role: anijell_mcp

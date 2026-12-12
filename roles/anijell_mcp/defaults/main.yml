@@ -1,0 +1,75 @@
+---
+# Service account and filesystem layout
+anijell_mcp_user: "anijell-mcp"
+anijell_mcp_group: "anijell-mcp"
+anijell_mcp_anijell_group: "anijell"
+anijell_mcp_extra_groups: []
+anijell_mcp_install_dir: "/opt/anijell-mcp"
+anijell_mcp_src_dir: "{{ anijell_mcp_install_dir }}/src"
+anijell_mcp_venv_dir: "{{ anijell_mcp_install_dir }}/.venv"
+anijell_mcp_bin_symlink: "/usr/local/bin/anijell-mcp"
+anijell_mcp_config_dir: "/etc/anijell-mcp"
+anijell_mcp_config_file: "{{ anijell_mcp_config_dir }}/config.yaml"
+anijell_mcp_data_dir: "/var/lib/anijell-mcp"
+
+# anijell-mcp package installation method: local | git | pip
+anijell_mcp_install_method: "local"
+anijell_mcp_local_src: "/home/user/Projects/anijell-mcp"
+anijell_mcp_git_repo: "https://github.com/example/anijell-mcp.git"
+anijell_mcp_git_version: "main"
+anijell_mcp_pip_package: "anijell-mcp"
+
+# Anijell core library source (installed into the standalone MCP virtualenv)
+anijell_mcp_anijell_install_method: "local"
+anijell_mcp_anijell_local_src: "/home/user/Projects/anijell"
+anijell_mcp_anijell_git_repo: "https://github.com/example/anijell.git"
+anijell_mcp_anijell_git_version: "master"
+anijell_mcp_anijell_pip_package: "anijell"
+
+# PostgreSQL extra support: auto | true | false
+anijell_mcp_enable_postgres: "auto"
+anijell_mcp_db_password: "{{ vault_anijell_db_password | default('') }}"
+
+# MCP server settings
+anijell_mcp_host: "127.0.0.1"
+anijell_mcp_port: 8766
+anijell_mcp_path: "/mcp"
+anijell_mcp_log_level: "INFO"
+anijell_mcp_stateless_http: false
+anijell_mcp_json_response: false
+anijell_mcp_anijell_config: "/etc/anijell/config.yaml"
+anijell_mcp_anijell_api_url: "http://127.0.0.1:8765"
+anijell_mcp_dev_mode: false
+anijell_mcp_dev_max_rows: 500
+
+# Systemd service settings
+anijell_mcp_service_name: "anijell-mcp"
+anijell_mcp_service_enabled: true
+anijell_mcp_service_state: "started"
+
+# Apache httpd reverse proxy integration (mounts /mcp inside the Anijell VirtualHost)
+anijell_mcp_httpd_enabled: true
+anijell_mcp_server_name: "anijell.local.example.com"
+anijell_mcp_httpd_conf_dir: "{{ '/etc/apache2/sites-available' if ansible_facts['os_family'] == 'Debian' else '/etc/httpd/conf.d' }}"
+anijell_mcp_httpd_include_dir: "{{ anijell_mcp_httpd_conf_dir }}/anijell.d"
+anijell_mcp_httpd_snippet_path: "{{ anijell_mcp_httpd_include_dir }}/mcp.conf"
+anijell_mcp_httpd_proxy_timeout: 3600
+
+# DNS rebinding protection (must include the Apache VirtualHost domain when ProxyPreserveHost On is used)
+anijell_mcp_enable_dns_rebinding_protection: true
+anijell_mcp_allowed_hosts:
+  - "{{ anijell_mcp_server_name }}"
+  - "{{ anijell_mcp_server_name }}:*"
+  - "127.0.0.1"
+  - "127.0.0.1:*"
+  - "localhost"
+  - "localhost:*"
+  - "[::1]"
+  - "[::1]:*"
+anijell_mcp_allowed_origins:
+  - "https://{{ anijell_mcp_server_name }}"
+  - "http://{{ anijell_mcp_server_name }}"
+  - "http://127.0.0.1"
+  - "http://127.0.0.1:*"
+  - "http://localhost"
+  - "http://localhost:*"

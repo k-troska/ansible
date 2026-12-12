@@ -1,0 +1,9 @@
+---
+- name: Deploy anijell-mcp configuration file
+  ansible.builtin.template:
+    src: config.yaml.j2
+    dest: "{{ anijell_mcp_config_file }}"
+    owner: root
+    group: "{{ anijell_mcp_group }}"
+    mode: '0640'
+  notify: Restart anijell-mcp service

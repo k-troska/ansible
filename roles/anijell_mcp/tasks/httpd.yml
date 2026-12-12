@@ -1,0 +1,54 @@
+---
+- name: Ensure Apache drop-in include directory exists for anijell-mcp
+  ansible.builtin.file:
+    path: "{{ anijell_mcp_httpd_include_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+    setype: "{{ 'httpd_config_t' if ansible_facts['os_family'] == 'RedHat' else omit }}"
+
+- name: Check whether SELinux is enabled on RedHat-family systems
+  ansible.builtin.command: selinuxenabled
+  register: anijell_mcp_selinux_enabled
+  changed_when: false
+  failed_when: false
+  when: ansible_facts['os_family'] == 'RedHat'
+
+- name: Check SELinux httpd_can_network_connect boolean
+  ansible.builtin.command: getsebool httpd_can_network_connect
+  register: anijell_mcp_httpd_sebool
+  changed_when: false
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - anijell_mcp_selinux_enabled.rc == 0
+
+- name: Enable SELinux httpd_can_network_connect for Apache MCP proxy
+  ansible.builtin.command: setsebool -P httpd_can_network_connect 1
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - anijell_mcp_selinux_enabled.rc == 0
+    - "'--> on' not in (anijell_mcp_httpd_sebool.stdout | default(''))"
+
+- name: Deploy Apache /mcp reverse proxy drop-in for anijell-mcp
+  ansible.builtin.template:
+    src: anijell-mcp-apache.conf.j2
+    dest: "{{ anijell_mcp_httpd_snippet_path }}"
+    owner: root
+    group: root
+    mode: '0644'
+    setype: "{{ 'httpd_config_t' if ansible_facts['os_family'] == 'RedHat' else omit }}"
+  notify: Reload httpd
+
+- name: Test Apache configuration syntax
+  ansible.builtin.command: apachectl configtest
+  changed_when: false
+
+- name: Flush handlers before ensuring httpd service state
+  ansible.builtin.meta: flush_handlers
+
+- name: Ensure httpd service is running and enabled
+  ansible.builtin.service:
+    name: "{{ 'apache2' if ansible_facts['os_family'] == 'Debian' else 'httpd' }}"
+    state: started
+    enabled: true

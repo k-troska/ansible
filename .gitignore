@@ -1,0 +1,23 @@
+# Python virtualenv & cache
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Ansible & sensitive files
+vault.yml
+.env
+.vault_pass*
+*.retry
+*.log
+
+# Certificates and keys
+*.pem
+*.key
+*.crt
+*.csr
+*.p12
+
+# Local editor settings
+.vscode/
+.idea/

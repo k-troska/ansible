@@ -1,0 +1,9 @@
+---
+- name: Deploy solar-hub-mcp configuration file
+  ansible.builtin.template:
+    src: config.yaml.j2
+    dest: "{{ solar_hub_mcp_config_file }}"
+    owner: "1000"
+    group: "1000"
+    mode: '0640'
+  notify: Restart solar-hub-mcp service

@@ -1,0 +1,10 @@
+FROM registry.fedoraproject.org/fedora:44
+
+RUN dnf -y install systemd openssh-server python3 sudo && \
+    dnf clean all && \
+    mkdir -p /etc/ssh/sshd_config.d && \
+    printf "PermitRootLogin prohibit-password\nPubkeyAuthentication yes\n" > /etc/ssh/sshd_config.d/99-test.conf && \
+    systemctl enable sshd.service
+
+STOPSIGNAL SIGRTMIN+3
+CMD ["/sbin/init"]

@@ -1,0 +1,27 @@
+---
+- name: Deploy generic DDNS systemd service
+  ansible.builtin.template:
+    src: ddns.service.j2
+    dest: /etc/systemd/system/ddns.service
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Reload systemd daemon
+
+- name: Deploy generic DDNS systemd timer
+  ansible.builtin.template:
+    src: ddns.timer.j2
+    dest: /etc/systemd/system/ddns.timer
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Reload systemd daemon
+
+- name: Reload systemd daemon before enabling DDNS timer
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start generic DDNS timer
+  ansible.builtin.systemd:
+    name: ddns.timer
+    state: started
+    enabled: true

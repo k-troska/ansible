@@ -1,0 +1,14 @@
+---
+- name: Reload systemd daemon
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: Restart jellyfin service
+  ansible.builtin.systemd:
+    name: "{{ jellyfin_service_name }}"
+    state: restarted
+
+- name: Reload httpd
+  ansible.builtin.service:
+    name: "{{ 'apache2' if ansible_facts['os_family'] == 'Debian' else 'httpd' }}"
+    state: reloaded

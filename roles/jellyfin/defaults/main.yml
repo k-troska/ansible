@@ -1,0 +1,26 @@
+---
+jellyfin_domain: "jellyfin.example.com"
+jellyfin_port: 8096
+jellyfin_service_name: "jellyfin"
+jellyfin_install_rpmfusion: true
+jellyfin_admin_user: "admin"
+jellyfin_admin_password: ""
+jellyfin_anijell_app_name: "Anijell"
+jellyfin_anime_library_name: "Anime"
+jellyfin_anime_library_path: "/srv/media/Anime"
+jellyfin_libraries:
+  - name: "Anime"
+    collection_type: "tvshows"
+    paths:
+      - "{{ jellyfin_anime_library_path }}"
+
+jellyfin_enable_postgres: true
+jellyfin_db_name: "jellyfin"
+jellyfin_db_user: "jellyfin"
+jellyfin_db_password: ""
+jellyfin_manage_database_xml: false
+
+jellyfin_httpd_enabled: true
+jellyfin_httpd_conf_dir: "{{ '/etc/apache2/sites-available' if ansible_facts['os_family'] == 'Debian' else '/etc/httpd/conf.d' }}"
+jellyfin_httpd_ssl_cert_path: "/etc/letsencrypt/live/jellyfin/fullchain.pem"
+jellyfin_httpd_ssl_key_path: "/etc/letsencrypt/live/jellyfin/privkey.pem"

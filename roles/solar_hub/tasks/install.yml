@@ -1,0 +1,107 @@
+---
+- name: Install Podman on RedHat-family systems
+  ansible.builtin.dnf:
+    name: podman
+    state: present
+  when: ansible_facts['os_family'] == 'RedHat'
+
+- name: Install Podman on Debian-family systems
+  ansible.builtin.apt:
+    name: podman
+    state: present
+    update_cache: true
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: Ensure solar-hub system group exists
+  ansible.builtin.group:
+    name: "{{ solar_hub_group }}"
+    system: true
+    state: present
+
+- name: Ensure solar-hub system user exists
+  ansible.builtin.user:
+    name: "{{ solar_hub_user }}"
+    group: "{{ solar_hub_group }}"
+    system: true
+    shell: /sbin/nologin
+    home: "{{ solar_hub_data_dir }}"
+    create_home: false
+    state: present
+
+- name: Ensure solar-hub directories exist
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ solar_hub_src_dir }}", owner: "root", group: "root", mode: "0755" }
+    - { path: "{{ solar_hub_config_dir }}", owner: "root", group: "{{ solar_hub_group }}", mode: "0750" }
+    - { path: "{{ solar_hub_data_dir }}", owner: "1000", group: "1000", mode: "0750" }
+
+- name: Sync local solar-hub source files (excluding target and .git)
+  ansible.builtin.copy:
+    src: "{{ solar_hub_local_src }}/{{ item }}"
+    dest: "{{ solar_hub_src_dir }}/{{ item }}"
+    owner: root
+    group: root
+    mode: preserve
+  loop:
+    - Cargo.toml
+    - Cargo.lock
+    - VERSION
+    - Containerfile
+    - src
+    - assets
+    - frontend
+  when: solar_hub_install_method == 'local_build'
+  notify: Restart solar-hub service
+
+- name: Clone solar-hub repository for container build
+  ansible.builtin.git:
+    repo: "{{ solar_hub_git_repo }}"
+    dest: "{{ solar_hub_src_dir }}"
+    version: "{{ solar_hub_git_version }}"
+    force: true
+  when: solar_hub_install_method == 'git_build'
+  notify: Restart solar-hub service
+
+- name: Build solar-hub Podman image
+  ansible.builtin.command:
+    cmd: "podman build -t {{ solar_hub_image }} {{ solar_hub_src_dir }}"
+  when: solar_hub_install_method in ['local_build', 'git_build']
+  changed_when: true
+
+- name: Log in to container registry for solar-hub image pull
+  ansible.builtin.command:
+    cmd: "podman login {{ solar_hub_registry_host }} -u {{ solar_hub_registry_username }} --password-stdin"
+    stdin: "{{ solar_hub_registry_password }}"
+  when:
+    - solar_hub_install_method == 'image'
+    - solar_hub_registry_login | bool
+  no_log: true
+  changed_when: false
+
+- name: Inspect current local solar-hub image ID
+  ansible.builtin.command:
+    cmd: "podman image inspect --format '{{ '{{' }}.Id{{ '}}' }}' {{ solar_hub_image }}"
+  register: solar_hub_image_before
+  changed_when: false
+  failed_when: false
+  when: solar_hub_install_method == 'image'
+
+- name: Pull solar-hub container image
+  ansible.builtin.command:
+    cmd: "podman pull {{ solar_hub_image }}"
+  register: solar_hub_pull
+  changed_when: false
+  when: solar_hub_install_method == 'image'
+
+- name: Inspect pulled solar-hub image ID
+  ansible.builtin.command:
+    cmd: "podman image inspect --format '{{ '{{' }}.Id{{ '}}' }}' {{ solar_hub_image }}"
+  register: solar_hub_image_after
+  changed_when: "(solar_hub_image_before.stdout | default('')) != (solar_hub_image_after.stdout | default(''))"
+  notify: Restart solar-hub service
+  when: solar_hub_install_method == 'image'

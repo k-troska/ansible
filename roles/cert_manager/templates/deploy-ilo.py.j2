@@ -1,0 +1,436 @@
+#!/usr/bin/env python3
+"""
+HP iLO 5 / 6 SSL Certificate Importer via Redfish REST API.
+Deploys Let's Encrypt certificate and private key to HP iLO.
+"""
+
+import argparse
+import configparser
+import hashlib
+import json
+import os
+import socket
+import ssl
+import sys
+import time
+from urllib.parse import urlsplit
+import urllib3
+
+try:
+    import requests
+    from requests.adapters import HTTPAdapter
+    from urllib3.util import Retry
+except ImportError:
+    print("Error: 'requests' library is required. Install via apt/dnf python3-requests.", file=sys.stderr)
+    sys.exit(1)
+
+# Disable insecure HTTPS request warnings if verify_ssl is False
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+DEFAULT_CONFIG_FILE = "{{ ilo_deployer_config_path }}"
+
+def load_config(config_path):
+    config = {
+        "host": "{{ ilo_config.host }}",
+        "port": {{ ilo_config.port | default(443) }},
+        "username": "{{ ilo_config.username | default('Administrator') }}",
+        "password": "{{ ilo_config.password | default('') }}",
+        "verify_ssl": {{ 'True' if ilo_config.verify_ssl | default(false) else 'False' }}
+    }
+    if os.path.exists(config_path):
+        cp = configparser.ConfigParser()
+        cp.read(config_path)
+        if "ilo" in cp:
+            sec = cp["ilo"]
+            config["host"] = sec.get("host", config["host"])
+            config["port"] = sec.getint("port", config["port"])
+            config["username"] = sec.get("username", config["username"])
+            config["password"] = sec.get("password", config["password"])
+            config["verify_ssl"] = sec.getboolean("verify_ssl", config["verify_ssl"])
+    return config
+
+def get_session(username, password):
+    session = requests.Session()
+    session.auth = (username, password)
+    # Using 'Connection: close' prevents iLO from terminating reused keep-alive connections
+    session.headers.update({
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "OData-Version": "4.0",
+        "User-Agent": "Mozilla/5.0 (compatible; iLO-Redfish-Client/1.0)",
+        "Connection": "close"
+    })
+    retries = Retry(
+        total=3,
+        backoff_factor=0.5,
+        status_forcelist=[500, 502, 503, 504],
+        raise_on_status=False
+    )
+    adapter = HTTPAdapter(max_retries=retries)
+    session.mount("https://", adapter)
+    session.mount("http://", adapter)
+    return session
+
+def discover_actions(data, base_url):
+    targets = []
+    actions = data.get("Actions", {}) if isinstance(data, dict) else {}
+
+    def search_dict(d):
+        for k, v in d.items():
+            if isinstance(v, dict):
+                if "ImportCertificate" in k and "target" in v:
+                    tgt = v["target"]
+                    if tgt.startswith("/"):
+                        tgt = f"{base_url}{tgt}"
+                    if tgt not in targets:
+                        targets.append(tgt)
+                search_dict(v)
+
+    if isinstance(actions, dict):
+        search_dict(actions)
+    return targets
+
+def test_connection(base_url, session, verify_ssl):
+    print(f"[*] Testing connection to iLO Redfish API at {base_url}...")
+    url = f"{base_url}/redfish/v1/Managers/1"
+    try:
+        resp = session.get(url, verify=verify_ssl, timeout=15)
+        if resp.status_code == 200:
+            data = resp.json()
+            model = data.get("Model", "Unknown")
+            firmware = data.get("FirmwareVersion", "Unknown")
+            print(f"[+] Successfully connected to iLO! Model: {model}, Firmware: {firmware}")
+
+            # Sideloading requirement: HPE iLO 5 added support for uploading external private keys in v2.78+
+            if "iLO 5" in model:
+                try:
+                    ver_str = firmware.split("v")[-1].split()[0]
+                    if float(ver_str) < 2.78:
+                        print(f"\n[!] IMPORTANT FIRMWARE NOTICE:")
+                        print(f"    Your iLO 5 firmware is {firmware}.")
+                        print(f"    HPE iLO 5 only added support for sideloading external private keys (Let's Encrypt certificates)")
+                        print(f"    starting in firmware version v2.78 (released 2022). Prior versions only support internal CSRs.")
+                        print(f"    Please upgrade your iLO 5 firmware to v2.78+ (recommended: v3.08) to deploy custom certs.\n")
+                except Exception:
+                    pass
+            
+            # Check current certificate details
+            cert_urls = [
+                f"{base_url}/redfish/v1/Managers/1/SecurityService/HttpsCert",
+                f"{base_url}/redfish/v1/Managers/1/SecurityService/HttpsCert/"
+            ]
+            cert_found = False
+            for cert_url in cert_urls:
+                try:
+                    c_resp = session.get(cert_url, verify=verify_ssl, timeout=10)
+                    if c_resp.status_code == 200:
+                        c_data = c_resp.json()
+                        # iLO 5/6 nests cert details under X509CertificateInformation;
+                        # fall back to top-level for older firmware variants.
+                        cert_info = c_data.get("X509CertificateInformation", c_data)
+                        subject = cert_info.get("Subject", {})
+                        issuer  = cert_info.get("Issuer", {})
+                        valid_not_after = cert_info.get("ValidNotAfter", "Unknown")
+                        # Subject / Issuer can be a dict {"CommonName": ...} or a plain DN string
+                        def _cn(field):
+                            if isinstance(field, dict):
+                                return field.get("CommonName", "Unknown")
+                            if isinstance(field, str) and field:
+                                return field
+                            return "Unknown"
+                        print(f"[+] Current iLO HTTPS Certificate:")
+                        print(f"    Subject: {_cn(subject)}")
+                        print(f"    Issuer:  {_cn(issuer)}")
+                        print(f"    Expires: {valid_not_after}")
+
+                        actions = discover_actions(c_data, base_url)
+                        if actions:
+                            print(f"[+] Supported certificate import action endpoint(s): {actions}")
+                        cert_found = True
+                        break
+                except Exception as cert_err:
+                    pass
+
+            if not cert_found:
+                print("[*] Note: Could not query current certificate details from SecurityService/HttpsCert.")
+
+            return True
+        elif resp.status_code == 401:
+            print("[-] Authentication failed. Invalid username or password.", file=sys.stderr)
+            return False
+        else:
+            print(f"[-] Unexpected response {resp.status_code}: {resp.text}", file=sys.stderr)
+            return False
+    except Exception as e:
+        print(f"[-] Connection failed: {e}", file=sys.stderr)
+        return False
+
+def _get_cert_info(base_url, session, verify_ssl):
+    """Query iLO for current HTTPS cert info. Returns a dict with Subject, Issuer, ValidNotAfter."""
+    cert_urls = [
+        f"{base_url}/redfish/v1/Managers/1/SecurityService/HttpsCert",
+        f"{base_url}/redfish/v1/Managers/1/SecurityService/HttpsCert/"
+    ]
+    for c_url in cert_urls:
+        try:
+            c_resp = session.get(c_url, verify=verify_ssl, timeout=10)
+            if c_resp.status_code == 200:
+                c_data = c_resp.json()
+                # iLO 5/6 nests cert details under X509CertificateInformation;
+                # fall back to top-level for older firmware variants.
+                cert_info = c_data.get("X509CertificateInformation", c_data)
+                def _cn(field):
+                    if isinstance(field, dict):
+                        return field.get("CommonName", "Unknown")
+                    if isinstance(field, str) and field:
+                        return field
+                    return "Unknown"
+                return {
+                    "subject": _cn(cert_info.get("Subject", {})),
+                    "issuer":  _cn(cert_info.get("Issuer", {})),
+                    "expires": cert_info.get("ValidNotAfter", "Unknown"),
+                }
+        except Exception:
+            pass
+    return None
+
+def _certificate_fingerprint(cert_pem):
+    try:
+        cert_der = ssl.PEM_cert_to_DER_cert(cert_pem)
+        return hashlib.sha256(cert_der).hexdigest()
+    except (ValueError, ssl.SSLError):
+        return None
+
+def _get_served_certificate_fingerprint(base_url):
+    parsed_url = urlsplit(base_url)
+    if not parsed_url.hostname:
+        return None
+
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    try:
+        with socket.create_connection((parsed_url.hostname, parsed_url.port or 443), timeout=10) as connection:
+            with context.wrap_socket(connection, server_hostname=parsed_url.hostname) as tls_connection:
+                cert_der = tls_connection.getpeercert(binary_form=True)
+                return hashlib.sha256(cert_der).hexdigest() if cert_der else None
+    except (OSError, ValueError, ssl.SSLError):
+        return None
+
+
+def import_certificate(base_url, session, verify_ssl, cert_pem, key_pem):
+    print(f"[*] Importing new certificate to iLO at {base_url}...")
+
+    desired_fingerprint = _certificate_fingerprint(cert_pem)
+    served_fingerprint = _get_served_certificate_fingerprint(base_url)
+    if desired_fingerprint and served_fingerprint == desired_fingerprint:
+        print("[+] iLO already serves the requested certificate; skipping import.")
+        return
+
+    # 0. Snapshot current cert so we can verify the import actually changed it
+    pre_info = _get_cert_info(base_url, session, verify_ssl)
+    if pre_info:
+        print(f"[*] Current cert before import — Subject: {pre_info['subject']}, Issuer: {pre_info['issuer']}, Expires: {pre_info['expires']}")
+
+    # 1. Dynamically query HttpsCert resource to discover supported action endpoints
+    cert_urls = [
+        f"{base_url}/redfish/v1/Managers/1/SecurityService/HttpsCert",
+        f"{base_url}/redfish/v1/Managers/1/SecurityService/HttpsCert/"
+    ]
+    discovered_actions = []
+    for c_url in cert_urls:
+        try:
+            c_resp = session.get(c_url, verify=verify_ssl, timeout=10)
+            if c_resp.status_code == 200:
+                discovered_actions = discover_actions(c_resp.json(), base_url)
+                if discovered_actions:
+                    print(f"[+] Discovered import action endpoint(s): {discovered_actions}")
+                    break
+        except Exception as e:
+            pass
+
+    # Fallback action endpoints across HPE iLO 5 / 6 firmware versions
+    known_actions = [
+        f"{base_url}/redfish/v1/Managers/1/SecurityService/HttpsCert/Actions/HpeHttpsCert.ImportCertificate",
+        f"{base_url}/redfish/v1/Managers/1/SecurityService/HttpsCert/Actions/#HpeHttpsCert.ImportCertificate",
+        f"{base_url}/redfish/v1/Managers/1/SecurityService/HttpsCert/Actions/HpHttpsCert.ImportCertificate",
+        f"{base_url}/redfish/v1/Managers/1/SecurityService/HttpsCert/Actions/SecurityService.ImportCertificate"
+    ]
+
+    actions_to_try = []
+    for act in discovered_actions + known_actions:
+        if act not in actions_to_try:
+            actions_to_try.append(act)
+
+    # 2. Build payload formats:
+    # HPE iLO sideloading requires combining private key and signed certificate into a single
+    # PEM string inside the 'Certificate' property, formatted with CRLF (\r\n) line endings.
+    payloads = []
+    if key_pem:
+        key_clean = key_pem.strip()
+        cert_clean = cert_pem.strip()
+
+        # Format 1 (HPE Redfish standard for custom key+cert sideloading):
+        combined_crlf = f"{key_clean}\r\n{cert_clean}\r\n".replace("\r\n", "\n").replace("\n", "\r\n")
+        payloads.append(("Combined PrivateKey + Certificate (CRLF)", {"Certificate": combined_crlf}))
+
+        # Format 2 (Cert + Key with CRLF):
+        combined_cert_key_crlf = f"{cert_clean}\r\n{key_clean}\r\n".replace("\r\n", "\n").replace("\n", "\r\n")
+        payloads.append(("Combined Certificate + PrivateKey (CRLF)", {"Certificate": combined_cert_key_crlf}))
+
+        # Format 3 (Combined with LF):
+        combined_lf = f"{key_clean}\n{cert_clean}\n"
+        payloads.append(("Combined PrivateKey + Certificate (LF)", {"Certificate": combined_lf}))
+
+        # Format 4 (Separate Certificate & PrivateKey fields):
+        payloads.append(("Separate Certificate & PrivateKey", {"Certificate": cert_pem, "PrivateKey": key_pem}))
+    else:
+        cert_clean = cert_pem.strip()
+        cert_crlf = cert_clean.replace("\r\n", "\n").replace("\n", "\r\n")
+        payloads.append(("Certificate only (CRLF)", {"Certificate": cert_crlf}))
+        payloads.append(("Certificate only (LF)", {"Certificate": cert_pem}))
+
+    success = False
+    for action_url in actions_to_try:
+        print(f"[*] Trying action endpoint: {action_url}")
+        action_supported = True
+
+        for p_name, payload in payloads:
+            try:
+                print(f"[*] Attempting import using format: {p_name}")
+                resp = session.post(action_url, json=payload, verify=verify_ssl, timeout=30)
+                if resp.status_code in (200, 202, 204):
+                    print(f"[+] Certificate imported successfully! Status: {resp.status_code}")
+                    success = True
+                    break
+                elif resp.status_code == 404:
+                    print(f"[-] Endpoint {action_url} returned 404 Not Found.")
+                    action_supported = False
+                    break
+                elif "ActionNotSupported" in resp.text:
+                    print(f"[-] Action not supported on endpoint {action_url}: {resp.text}")
+                    action_supported = False
+                    break
+                else:
+                    print(f"[-] Action returned status {resp.status_code}: {resp.text}", file=sys.stderr)
+            except requests.exceptions.ConnectionError:
+                # iLO may immediately reset connection when restarting its web server
+                print("[+] Connection reset by iLO - this is normal as iLO restarts its web service to apply the new certificate.")
+                success = True
+                break
+            except Exception as e:
+                print(f"[-] Request error: {e}", file=sys.stderr)
+
+        if success or not action_supported:
+            if success:
+                break
+            continue
+
+    if not success:
+        print("[-] Failed to import certificate through available Redfish endpoints.", file=sys.stderr)
+        sys.exit(1)
+
+    print("[*] Waiting for iLO web server to restart with new certificate (approx 30s)...")
+    time.sleep(20)
+    online = False
+    for retry in range(12):
+        time.sleep(5)
+        try:
+            r = session.get(f"{base_url}/redfish/v1/Managers/1", verify=False, timeout=5)
+            if r.status_code == 200:
+                print("[+] iLO management web service is back online and operational!")
+                online = True
+                break
+        except Exception:
+            pass
+    if not online:
+        print("[!] Warning: iLO did not respond within timeout, but certificate was submitted.")
+        return
+
+    # 3. Verify the cert actually changed
+    post_info = _get_cert_info(base_url, session, verify_ssl)
+    if post_info:
+        print(f"[*] Cert after import — Subject: {post_info['subject']}, Issuer: {post_info['issuer']}, Expires: {post_info['expires']}")
+        if pre_info and post_info["expires"] == pre_info["expires"] and post_info["subject"] == pre_info["subject"]:
+            print("[-] WARNING: Certificate details appear unchanged after import! The upload may have been silently rejected.", file=sys.stderr)
+            print("[-] Check iLO event log and verify the PEM payload format is accepted by this firmware version.", file=sys.stderr)
+            sys.exit(1)
+        elif post_info["subject"] != "Unknown":
+            print("[+] Certificate successfully updated on iLO!")
+        else:
+            print("[!] Could not confirm certificate update (cert info still unreadable). Check iLO UI to verify.")
+
+def main():
+    parser = argparse.ArgumentParser(description="HP iLO 5/6 Redfish Certificate Deployer")
+    parser.add_argument("--config", default=DEFAULT_CONFIG_FILE, help="Path to config file")
+    parser.add_argument("--cert", help="Path to cert.pem (leaf certificate only, NOT fullchain.pem — iLO rejects multi-cert PEM bundles)")
+    parser.add_argument("--key", help="Path to privkey.pem")
+    parser.add_argument("--host", help="iLO hostname or IP")
+    parser.add_argument("--port", type=int, help="iLO HTTPS port")
+    parser.add_argument("--user", help="iLO username")
+    parser.add_argument("--password", help="iLO password")
+    parser.add_argument("--insecure", action="store_true", help="Disable SSL certificate verification")
+    parser.add_argument("--test-connection", action="store_true", help="Test connectivity and auth without importing")
+
+    args = parser.parse_args()
+    config = load_config(args.config)
+
+    host = args.host or config["host"]
+    port = args.port or config["port"]
+    user = args.user or config["username"]
+    pwd = args.password or config["password"]
+    verify_ssl = False if args.insecure else config["verify_ssl"]
+
+    if not host or not user:
+        print("Error: iLO host and username must be configured.", file=sys.stderr)
+        sys.exit(1)
+
+    base_url = f"https://{host}:{port}"
+    session = get_session(user, pwd)
+
+    if args.test_connection:
+        ok = test_connection(base_url, session, verify_ssl)
+        sys.exit(0 if ok else 1)
+
+    if not args.cert or not args.key:
+        print("Error: --cert and --key are required for certificate import. Or use --test-connection.", file=sys.stderr)
+        sys.exit(1)
+
+    if not os.path.exists(args.cert):
+        print(f"Error: Certificate file not found: {args.cert}", file=sys.stderr)
+        sys.exit(1)
+    if not os.path.exists(args.key):
+        print(f"Error: Private key file not found: {args.key}", file=sys.stderr)
+        sys.exit(1)
+
+    with open(args.cert, "r") as f:
+        cert_pem = f.read()
+    with open(args.key, "r") as f:
+        key_pem = f.read()
+
+    # iLO 5/6 only accepts a single leaf certificate — reject multi-cert bundles (e.g. fullchain.pem) early.
+    cert_blocks = [line for line in cert_pem.splitlines() if line.strip() == "-----BEGIN CERTIFICATE-----"]
+    if len(cert_blocks) > 1:
+        print(f"Error: {args.cert} contains {len(cert_blocks)} certificate blocks (looks like fullchain.pem).", file=sys.stderr)
+        print("Error: iLO requires the leaf certificate only (cert.pem), not the full chain. Use --cert /etc/letsencrypt/live/<name>/cert.pem", file=sys.stderr)
+        sys.exit(1)
+
+    # iLO 5 (non-CNSA mode) only accepts RSA private keys.
+    # certbot 2.x+ defaults to ECDSA — detect and fail fast with a helpful message.
+    is_ec_key = any(
+        marker in key_pem
+        for marker in ("-----BEGIN EC PRIVATE KEY-----", "-----BEGIN EC PARAMETERS-----")
+    )
+    if not is_ec_key and "BEGIN PRIVATE KEY" in key_pem:
+        # PKCS#8 format — inspect the key header line for EC vs RSA
+        is_ec_key = "id-ecPublicKey" in key_pem or "prime256v1" in key_pem or "secp384r1" in key_pem
+    if is_ec_key:
+        print(f"Error: {args.key} is an ECDSA/EC private key.", file=sys.stderr)
+        print("Error: iLO 5 (Production/High Security mode) only accepts RSA certificates.", file=sys.stderr)
+        print("Error: Re-issue the certificate with: certbot certonly --key-type rsa --rsa-key-size 2048 ...", file=sys.stderr)
+        sys.exit(1)
+
+    import_certificate(base_url, session, verify_ssl, cert_pem, key_pem)
+
+if __name__ == "__main__":
+    main()

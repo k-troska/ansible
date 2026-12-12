@@ -1,0 +1,63 @@
+# Managed by Ansible (anijell role)
+{% set log_dir = '${APACHE_LOG_DIR}' if ansible_facts['os_family'] == 'Debian' else '/var/log/httpd' %}
+{% if anijell_httpd_ssl_ready | bool %}
+<VirtualHost *:80>
+    ServerName {{ anijell_httpd_server_name }}
+
+    RewriteEngine On
+    RewriteCond %{HTTPS} off
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+</VirtualHost>
+
+<VirtualHost *:443>
+    ServerName {{ anijell_httpd_server_name }}
+
+    SSLEngine on
+    SSLCertificateFile {{ anijell_httpd_ssl_cert_path }}
+    SSLCertificateKeyFile {{ anijell_httpd_ssl_key_path }}
+
+    # Security protocols & ciphers
+    SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1
+    SSLCipherSuite HIGH:!aNULL:!MD5:!3DES
+
+    DocumentRoot {{ anijell_frontend_dir }}
+    <Directory {{ anijell_frontend_dir }}>
+        Options -Indexes +FollowSymLinks
+        AllowOverride None
+        Require all granted
+        DirectoryIndex index.html
+    </Directory>
+
+    ProxyPreserveHost On
+    ProxyRequests Off
+    ProxyPass /api/ http://{{ anijell_ui_host }}:{{ anijell_ui_port }}/api/
+    ProxyPassReverse /api/ http://{{ anijell_ui_host }}:{{ anijell_ui_port }}/api/
+
+    IncludeOptional {{ anijell_httpd_conf_dir }}/anijell.d/*.conf
+
+    ErrorLog {{ log_dir }}/anijell-ssl-error.log
+    CustomLog {{ log_dir }}/anijell-ssl-access.log combined
+</VirtualHost>
+{% else %}
+<VirtualHost *:80>
+    ServerName {{ anijell_httpd_server_name }}
+
+    DocumentRoot {{ anijell_frontend_dir }}
+    <Directory {{ anijell_frontend_dir }}>
+        Options -Indexes +FollowSymLinks
+        AllowOverride None
+        Require all granted
+        DirectoryIndex index.html
+    </Directory>
+
+    ProxyPreserveHost On
+    ProxyRequests Off
+    ProxyPass /api/ http://{{ anijell_ui_host }}:{{ anijell_ui_port }}/api/
+    ProxyPassReverse /api/ http://{{ anijell_ui_host }}:{{ anijell_ui_port }}/api/
+
+    IncludeOptional {{ anijell_httpd_conf_dir }}/anijell.d/*.conf
+
+    ErrorLog {{ log_dir }}/anijell-error.log
+    CustomLog {{ log_dir }}/anijell-access.log combined
+</VirtualHost>
+{% endif %}

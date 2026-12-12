@@ -1,0 +1,10 @@
+---
+- name: Deploy solar-hub configuration file
+  ansible.builtin.template:
+    src: config.yml.j2
+    dest: "{{ solar_hub_config_file }}"
+    owner: "1000"
+    group: "1000"
+    mode: '0640'
+  no_log: "{{ solar_hub_use_postgres | default(false) | bool }}"
+  notify: Restart solar-hub service

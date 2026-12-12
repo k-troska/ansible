@@ -1,0 +1,9 @@
+{
+  "host": {{ libreswan_router_firewall_host | to_json }},
+  "username": {{ libreswan_router_firewall_username | to_json }},
+  "password": {{ libreswan_router_firewall_password | to_json }},
+  "source_interface": {{ libreswan_router_firewall_source_interface | to_json }},
+  "internal_ipv6": {{ libreswan_router_firewall_internal_ipv6 | to_json }},
+  "ipv6_probe_target": {{ libreswan_router_firewall_ipv6_probe_target | to_json }},
+  "rules": {{ libreswan_router_firewall_rules | to_json }}
+}

@@ -1,0 +1,102 @@
+---
+- name: Apply baseline Linux system configuration
+  hosts: linux
+  become: true
+  gather_facts: true
+  tags:
+    - linux
+  roles:
+    - role: linux
+
+- name: Setup and manage Let's Encrypt certificates via OVH DNS
+  hosts: cert_servers
+  become: true
+  gather_facts: true
+  roles:
+    - role: cert_manager
+      tags:
+        - cert_manager
+    - role: libreswan
+      tags:
+        - libreswan
+
+- name: Manage dynamic DNS records
+  hosts: ddns
+  become: true
+  gather_facts: true
+  tags:
+    - ddns
+  roles:
+    - role: ddns
+
+- name: Install and configure PostgreSQL server
+  hosts: postgresql
+  become: true
+  gather_facts: true
+  tags:
+    - postgresql
+  roles:
+    - role: postgresql
+
+- name: Install and configure Jellyfin media server
+  hosts: jellyfin
+  become: true
+  gather_facts: true
+  tags:
+    - jellyfin
+  roles:
+    - role: jellyfin
+
+- name: Install and configure Transmission torrent daemon
+  hosts: transmission
+  become: true
+  gather_facts: true
+  tags:
+    - transmission
+  roles:
+    - role: transmission
+
+- name: Install and configure Anijell anime automation daemon
+  hosts: anijell
+  become: true
+  gather_facts: true
+  tags:
+    - anijell
+  roles:
+    - role: anijell
+
+- name: Install and configure Anijell MCP server
+  hosts: anijell_mcp
+  become: true
+  gather_facts: true
+  tags:
+    - anijell_mcp
+  roles:
+    - role: anijell_mcp
+
+- name: Install and configure Solar Hub container (Sigen + Forecast)
+  hosts: solar_hub
+  become: true
+  gather_facts: true
+  tags:
+    - solar_hub
+  roles:
+    - role: solar_hub
+
+- name: Install and configure Solar Hub MCP server container
+  hosts: solar_hub_mcp
+  become: true
+  gather_facts: true
+  tags:
+    - solar_hub_mcp
+  roles:
+    - role: solar_hub_mcp
+
+- name: Install and configure Web Browse stack (SearXNG + Crawl4AI)
+  hosts: web_browse
+  become: true
+  gather_facts: true
+  tags:
+    - web_browse
+  roles:
+    - role: web_browse

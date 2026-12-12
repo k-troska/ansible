@@ -1,0 +1,74 @@
+# Managed by Ansible (web_browse role)
+{% set log_dir = '${APACHE_LOG_DIR}' if ansible_facts['os_family'] == 'Debian' else '/var/log/httpd' %}
+{% if web_browse_httpd_ssl_ready | bool %}
+<VirtualHost *:80>
+    ServerName {{ web_browse_httpd_server_name }}
+
+    RewriteEngine On
+    RewriteCond %{HTTPS} off
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+</VirtualHost>
+
+<VirtualHost *:443>
+    ServerName {{ web_browse_httpd_server_name }}
+
+    SSLEngine on
+    SSLCertificateFile {{ web_browse_httpd_ssl_cert_path }}
+    SSLCertificateKeyFile {{ web_browse_httpd_ssl_key_path }}
+
+    SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1
+    SSLCipherSuite HIGH:!aNULL:!MD5:!3DES
+
+    ProxyPreserveHost On
+    ProxyRequests Off
+    IncludeOptional {{ web_browse_httpd_conf_dir }}/web-browse.d/*.conf
+
+    RedirectMatch 301 ^{{ web_browse_searxng_subpath }}$ {{ web_browse_searxng_subpath }}/
+    ProxyPass {{ web_browse_searxng_subpath }}/ http://{{ web_browse_searxng_bind_address }}:{{ web_browse_searxng_port | int }}/
+    ProxyPassReverse {{ web_browse_searxng_subpath }}/ http://{{ web_browse_searxng_bind_address }}:{{ web_browse_searxng_port | int }}/
+    <Location {{ web_browse_searxng_subpath }}>
+        RequestHeader set X-Script-Name {{ web_browse_searxng_subpath }}
+        RequestHeader set X-Forwarded-Proto expr=%{REQUEST_SCHEME}
+    </Location>
+
+    ProxyPass /mcp http://{{ web_browse_crawl4ai_bind_address }}:{{ web_browse_crawl4ai_port | int }}/mcp flushpackets=on keepalive=on timeout={{ web_browse_httpd_mcp_proxy_timeout | int }}
+    ProxyPassReverse /mcp http://{{ web_browse_crawl4ai_bind_address }}:{{ web_browse_crawl4ai_port | int }}/mcp
+    <Location /mcp>
+        SetEnv no-gzip 1
+    </Location>
+
+    ProxyPass / http://{{ web_browse_crawl4ai_bind_address }}:{{ web_browse_crawl4ai_port | int }}/
+    ProxyPassReverse / http://{{ web_browse_crawl4ai_bind_address }}:{{ web_browse_crawl4ai_port | int }}/
+
+    ErrorLog {{ log_dir }}/web-browse-ssl-error.log
+    CustomLog {{ log_dir }}/web-browse-ssl-access.log combined
+</VirtualHost>
+{% else %}
+<VirtualHost *:80>
+    ServerName {{ web_browse_httpd_server_name }}
+
+    ProxyPreserveHost On
+    ProxyRequests Off
+    IncludeOptional {{ web_browse_httpd_conf_dir }}/web-browse.d/*.conf
+
+    RedirectMatch 301 ^{{ web_browse_searxng_subpath }}$ {{ web_browse_searxng_subpath }}/
+    ProxyPass {{ web_browse_searxng_subpath }}/ http://{{ web_browse_searxng_bind_address }}:{{ web_browse_searxng_port | int }}/
+    ProxyPassReverse {{ web_browse_searxng_subpath }}/ http://{{ web_browse_searxng_bind_address }}:{{ web_browse_searxng_port | int }}/
+    <Location {{ web_browse_searxng_subpath }}>
+        RequestHeader set X-Script-Name {{ web_browse_searxng_subpath }}
+        RequestHeader set X-Forwarded-Proto expr=%{REQUEST_SCHEME}
+    </Location>
+
+    ProxyPass /mcp http://{{ web_browse_crawl4ai_bind_address }}:{{ web_browse_crawl4ai_port | int }}/mcp flushpackets=on keepalive=on timeout={{ web_browse_httpd_mcp_proxy_timeout | int }}
+    ProxyPassReverse /mcp http://{{ web_browse_crawl4ai_bind_address }}:{{ web_browse_crawl4ai_port | int }}/mcp
+    <Location /mcp>
+        SetEnv no-gzip 1
+    </Location>
+
+    ProxyPass / http://{{ web_browse_crawl4ai_bind_address }}:{{ web_browse_crawl4ai_port | int }}/
+    ProxyPassReverse / http://{{ web_browse_crawl4ai_bind_address }}:{{ web_browse_crawl4ai_port | int }}/
+
+    ErrorLog {{ log_dir }}/web-browse-error.log
+    CustomLog {{ log_dir }}/web-browse-access.log combined
+</VirtualHost>
+{% endif %}

@@ -1,0 +1,10 @@
+---
+- name: Apply system-wide crypto policy (RedHat-family only)
+  ansible.builtin.include_tasks: crypto_policies.yml
+  when:
+    - linux_crypto_policy_enabled | bool
+    - ansible_facts['os_family'] == 'RedHat'
+
+- name: Manage GPU power cap systemd unit when target PCI GPU is detected
+  ansible.builtin.include_tasks: gpu_power_cap.yml
+  when: linux_gpu_power_cap_enabled | bool

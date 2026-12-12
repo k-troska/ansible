@@ -1,0 +1,22 @@
+[Unit]
+Description=Transmission BitTorrent Daemon (Podman Quadlet)
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+Image={{ transmission_image }}
+ContainerName={{ transmission_container_name }}
+EnvironmentFile=/etc/transmission/env
+Volume={{ transmission_config_dir }}:/config:Z
+Volume={{ transmission_downloads_dir }}:/downloads:z
+Volume={{ transmission_watch_dir }}:/watch:z
+PublishPort={{ transmission_rpc_bind_address }}:{{ transmission_rpc_port }}:9091
+PublishPort={{ transmission_peer_port }}:51413
+PublishPort={{ transmission_peer_port }}:51413/udp
+
+[Service]
+Restart=always
+TimeoutStartSec=90
+
+[Install]
+WantedBy=multi-user.target default.target

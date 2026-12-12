@@ -1,0 +1,17 @@
+---
+- name: Record IPv6 default-route interface
+  ansible.builtin.set_fact:
+    libreswan_ipv6_uplink_interface: "{{ ansible_facts.get('default_ipv6', {}).get('interface', '') }}"
+
+- name: Persist IP forwarding settings
+  ansible.builtin.template:
+    src: 90-libreswan.conf.j2
+    dest: "{{ libreswan_sysctl_path }}"
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Apply libreswan sysctl settings
+
+- name: Apply forwarding settings immediately
+  ansible.builtin.command: sysctl --system
+  changed_when: false

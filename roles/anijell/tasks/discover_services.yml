@@ -1,0 +1,257 @@
+---
+- name: Initialize cross-group discovery facts
+  ansible.builtin.set_fact:
+    anijell_discovered_extra_groups: []
+    anijell_use_postgres: >-
+      {{
+        (anijell_enable_postgres is sameas true)
+        or (
+          anijell_enable_postgres == 'auto'
+          and (groups.get('postgresql', []) | length > 0)
+          and (anijell_db_password | default('', true) | length > 0)
+        )
+      }}
+    anijell_jellyfin_colocated: "{{ inventory_hostname in groups.get('jellyfin', []) }}"
+    anijell_transmission_colocated: "{{ inventory_hostname in groups.get('transmission', []) }}"
+
+# --- PostgreSQL discovery & provisioning ---
+- name: Resolve PostgreSQL host for Anijell
+  ansible.builtin.set_fact:
+    anijell_pg_host_resolved: >-
+      {{
+        (
+          '127.0.0.1'
+          if (inventory_hostname in groups.get('postgresql', []))
+          else (hostvars[groups['postgresql'][0]].ansible_host | default(groups['postgresql'][0]))
+        )
+        if (anijell_pg_host == 'auto' and (groups.get('postgresql', []) | length > 0))
+        else ('127.0.0.1' if anijell_pg_host == 'auto' else anijell_pg_host)
+      }}
+  when: anijell_use_postgres | bool
+
+- name: Provision Anijell PostgreSQL database and role
+  ansible.builtin.include_role:
+    name: postgresql
+    tasks_from: provision_db.yml
+    apply:
+      delegate_to: "{{ groups['postgresql'][0] }}"
+  vars:
+    pg_db_name: "{{ anijell_db_name }}"
+    pg_db_user: "{{ anijell_db_user }}"
+    pg_db_password: "{{ anijell_db_password }}"
+  when:
+    - anijell_use_postgres | bool
+    - (groups.get('postgresql', []) | length) > 0
+
+- name: Set effective database connection string for Anijell
+  ansible.builtin.set_fact:
+    anijell_effective_database: >-
+      {{
+        'postgresql://'
+        ~ (anijell_db_user | urlencode | replace('/', '%2F'))
+        ~ ':'
+        ~ (anijell_db_password | urlencode | replace('/', '%2F'))
+        ~ '@'
+        ~ anijell_pg_host_resolved
+        ~ ':'
+        ~ (anijell_pg_port | string)
+        ~ '/'
+        ~ anijell_db_name
+        if (anijell_use_postgres | bool)
+        else anijell_database
+      }}
+  no_log: "{{ anijell_use_postgres | bool }}"
+
+# --- Jellyfin discovery & API token extraction ---
+- name: Resolve Jellyfin defaults when no [jellyfin] group exists
+  ansible.builtin.set_fact:
+    anijell_jf_host: "127.0.0.1"
+    anijell_effective_jellyfin_url: "{{ 'http://127.0.0.1:8096' if anijell_jellyfin_url == 'auto' else anijell_jellyfin_url }}"
+    anijell_effective_jellyfin_api_key: "{{ anijell_jellyfin_api_key | default('') }}"
+    anijell_effective_ingest_no_ssh: "{{ true if anijell_ingest_no_ssh == 'auto' else (anijell_ingest_no_ssh | bool) }}"
+    anijell_effective_ingest_ssh_host: "{{ 'server.local.example.com' if anijell_ingest_ssh_host == 'auto' else anijell_ingest_ssh_host }}"
+    anijell_effective_acl_paths: >-
+      {{
+        (anijell_libraries | selectattr('locations', 'defined') | map(attribute='locations') | flatten)
+        | map('regex_replace', '^$', '') | reject('equalto', '') | list | unique
+      }}
+  when: (groups.get('jellyfin', []) | length) == 0
+  no_log: "{{ (anijell_jellyfin_api_key | default('', true) | length) > 0 }}"
+
+- name: Resolve Jellyfin connection and transfer settings from [jellyfin] group
+  ansible.builtin.set_fact:
+    anijell_jf_host: "{{ groups['jellyfin'][0] }}"
+    anijell_effective_jellyfin_url: >-
+      {{
+        (
+          'http://127.0.0.1:' ~ (hostvars[groups['jellyfin'][0]].jellyfin_port | default(8096) | string)
+          if (anijell_jellyfin_colocated | bool)
+          else 'https://' ~ (hostvars[groups['jellyfin'][0]].jellyfin_domain | default('jellyfin.example.com'))
+        )
+        if anijell_jellyfin_url == 'auto'
+        else anijell_jellyfin_url
+      }}
+    anijell_effective_jellyfin_api_key: >-
+      {{
+        anijell_jellyfin_api_key
+        if (anijell_jellyfin_api_key | default('', true) | length > 0)
+        else (hostvars[groups['jellyfin'][0]].jellyfin_anijell_api_key | default('', true))
+      }}
+    anijell_effective_ingest_no_ssh: >-
+      {{
+        (anijell_jellyfin_colocated | bool)
+        if anijell_ingest_no_ssh == 'auto'
+        else (anijell_ingest_no_ssh | bool)
+      }}
+    anijell_effective_ingest_ssh_host: >-
+      {{
+        (hostvars[groups['jellyfin'][0]].ansible_host | default(groups['jellyfin'][0]))
+        if anijell_ingest_ssh_host == 'auto'
+        else anijell_ingest_ssh_host
+      }}
+    anijell_effective_acl_paths: >-
+      {{
+        (
+          (anijell_libraries | selectattr('locations', 'defined') | map(attribute='locations') | flatten)
+          + (
+            (
+              hostvars[groups['jellyfin'][0]].jellyfin_libraries | default([])
+              | selectattr('name', 'in', (anijell_libraries | map(attribute='id') | list))
+              | selectattr('paths', 'defined')
+              | map(attribute='paths')
+              | flatten
+            )
+            if (anijell_jellyfin_colocated | bool)
+            else []
+          )
+        )
+        | map('regex_replace', '^$', '')
+        | reject('equalto', '')
+        | list
+        | unique
+      }}
+    anijell_discovered_extra_groups: >-
+      {{
+        anijell_discovered_extra_groups + (['jellyfin'] if (anijell_jellyfin_colocated | bool) else [])
+      }}
+  when: (groups.get('jellyfin', []) | length) > 0
+  no_log: true
+
+- name: Query Jellyfin API for Anijell token when not yet populated
+  ansible.builtin.script:
+    cmd: >-
+      {{ role_path }}/../jellyfin/files/provision_jellyfin.py
+      --url {{ ('http://127.0.0.1:' ~ (hostvars[anijell_jf_host].jellyfin_port | default(8096) | string)) | quote }}
+      --admin-user {{ ((vault_jellyfin_admin_user | default('', true)) or (hostvars[anijell_jf_host].jellyfin_admin_user | default('admin', true))) | quote }}
+      --app-name {{ (hostvars[anijell_jf_host].jellyfin_anijell_app_name | default('Anijell')) | quote }}
+      --libraries-json {{ ((hostvars[anijell_jf_host].jellyfin_libraries | default([])) | to_json) | quote }}
+      --anime-library-name {{ (hostvars[anijell_jf_host].jellyfin_anime_library_name | default('Anime')) | quote }}
+      --anime-library-path {{ (hostvars[anijell_jf_host].jellyfin_anime_library_path | default('/srv/media/Anime')) | quote }}
+  args:
+    executable: python3
+  delegate_to: "{{ anijell_jf_host }}"
+  environment:
+    JF_ADMIN_PASSWORD: "{{ hostvars[anijell_jf_host].jellyfin_admin_password | default(vault_jellyfin_admin_password | default('', true), true) }}"
+  register: anijell_jf_probe
+  changed_when: false
+  no_log: true
+  when:
+    - (groups.get('jellyfin', []) | length) > 0
+    - (anijell_effective_jellyfin_api_key | default('', true) | length == 0)
+    - (hostvars[anijell_jf_host].jellyfin_admin_password | default(vault_jellyfin_admin_password | default('', true), true) | length) > 0
+
+- name: Parse discovered Jellyfin API response
+  ansible.builtin.set_fact:
+    anijell_jf_probe_data: >-
+      {{
+        anijell_jf_probe.stdout_lines
+        | default([])
+        | map('trim')
+        | select('match', '^\{.*\}$')
+        | list
+        | last
+        | default('{}')
+        | from_json
+      }}
+  when: anijell_jf_probe is defined and (anijell_jf_probe.stdout_lines is defined)
+  no_log: true
+
+- name: Apply discovered Jellyfin API key
+  ansible.builtin.set_fact:
+    anijell_effective_jellyfin_api_key: >-
+      {{
+        anijell_effective_jellyfin_api_key
+        if (anijell_effective_jellyfin_api_key | default('', true) | length > 0)
+        else (anijell_jf_probe_data.anijell_api_key | default('', true))
+      }}
+  when: anijell_jf_probe_data is defined
+  no_log: true
+
+# --- Transmission discovery ---
+- name: Resolve Transmission defaults when no [transmission] group exists
+  ansible.builtin.set_fact:
+    anijell_effective_transmission_url: "{{ none if anijell_transmission_url == 'auto' else anijell_transmission_url }}"
+    anijell_effective_transmission_username: "{{ none if anijell_transmission_username == 'auto' else anijell_transmission_username }}"
+    anijell_effective_transmission_password: "{{ none if anijell_transmission_password == 'auto' else anijell_transmission_password }}"
+    anijell_effective_transmission_download_dir: "{{ none if anijell_transmission_download_dir == 'auto' else anijell_transmission_download_dir }}"
+    anijell_effective_torrent_output_dir: "{{ (anijell_data_dir ~ '/torrents') if anijell_torrent_output_dir == 'auto' else anijell_torrent_output_dir }}"
+    anijell_effective_ingest_watch_dir: "{{ (anijell_data_dir ~ '/incoming') if anijell_ingest_watch_dir == 'auto' else anijell_ingest_watch_dir }}"
+  when: (groups.get('transmission', []) | length) == 0
+  no_log: "{{ (anijell_transmission_password | default('', true) | length) > 0 and anijell_transmission_password != 'auto' }}"
+
+- name: Resolve Transmission RPC and shared directories from [transmission] group
+  ansible.builtin.set_fact:
+    anijell_effective_transmission_url: >-
+      {{
+        (
+          'http://127.0.0.1:' ~ (hostvars[groups['transmission'][0]].transmission_rpc_port | default(9091) | string) ~ '/transmission/rpc'
+          if (anijell_transmission_colocated | bool)
+          else 'https://' ~ (hostvars[groups['transmission'][0]].transmission_httpd_server_name | default('transmission.local.example.com')) ~ '/transmission/rpc'
+        )
+        if anijell_transmission_url == 'auto'
+        else anijell_transmission_url
+      }}
+    anijell_effective_transmission_username: >-
+      {{
+        (hostvars[groups['transmission'][0]].transmission_rpc_user | default('transmission', true))
+        if anijell_transmission_username == 'auto'
+        else anijell_transmission_username
+      }}
+    anijell_effective_transmission_password: >-
+      {{
+        (hostvars[groups['transmission'][0]].transmission_rpc_password | default(vault_transmission_password | default('', true), true))
+        if anijell_transmission_password == 'auto'
+        else anijell_transmission_password
+      }}
+    anijell_effective_transmission_download_dir: >-
+      {{
+        '/downloads/complete'
+        if anijell_transmission_download_dir == 'auto'
+        else anijell_transmission_download_dir
+      }}
+    anijell_effective_torrent_output_dir: >-
+      {{
+        (
+          (hostvars[groups['transmission'][0]].transmission_watch_dir | default('/var/lib/transmission/watch'))
+          if (anijell_transmission_colocated | bool)
+          else (anijell_data_dir ~ '/torrents')
+        )
+        if anijell_torrent_output_dir == 'auto'
+        else anijell_torrent_output_dir
+      }}
+    anijell_effective_ingest_watch_dir: >-
+      {{
+        (
+          (hostvars[groups['transmission'][0]].transmission_complete_dir | default('/var/lib/transmission/downloads/complete'))
+          if (anijell_transmission_colocated | bool)
+          else (anijell_data_dir ~ '/incoming')
+        )
+        if anijell_ingest_watch_dir == 'auto'
+        else anijell_ingest_watch_dir
+      }}
+    anijell_discovered_extra_groups: >-
+      {{
+        anijell_discovered_extra_groups + (['transmission'] if (anijell_transmission_colocated | bool) else [])
+      }}
+  when: (groups.get('transmission', []) | length) > 0
+  no_log: true

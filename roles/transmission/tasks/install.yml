@@ -1,0 +1,112 @@
+---
+- name: Install Podman on RedHat-family systems
+  ansible.builtin.dnf:
+    name: podman
+    state: present
+  when: ansible_facts['os_family'] == 'RedHat'
+
+- name: Install Podman on Debian-family systems
+  ansible.builtin.apt:
+    name: podman
+    state: present
+    update_cache: true
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: Ensure transmission system group exists
+  ansible.builtin.group:
+    name: "{{ transmission_group }}"
+    system: true
+    state: present
+
+- name: Ensure transmission system user exists
+  ansible.builtin.user:
+    name: "{{ transmission_user }}"
+    group: "{{ transmission_group }}"
+    system: true
+    shell: /sbin/nologin
+    home: "{{ transmission_base_dir }}"
+    create_home: false
+    state: present
+
+- name: Lookup transmission numeric UID and GID
+  ansible.builtin.getent:
+    database: "{{ item }}"
+    key: "{{ transmission_user if item == 'passwd' else transmission_group }}"
+  loop:
+    - passwd
+    - group
+
+- name: Set transmission PUID and PGID facts
+  ansible.builtin.set_fact:
+    transmission_puid: "{{ ansible_facts['getent_passwd'][transmission_user][1] }}"
+    transmission_pgid: "{{ ansible_facts['getent_group'][transmission_group][1] }}"
+
+- name: Ensure transmission environment directory exists
+  ansible.builtin.file:
+    path: /etc/transmission
+    state: directory
+    owner: root
+    group: root
+    mode: '0750'
+
+- name: Ensure transmission base and config directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ transmission_user }}"
+    group: "{{ transmission_group }}"
+    mode: '0750'
+  loop:
+    - "{{ transmission_base_dir }}"
+    - "{{ transmission_config_dir }}"
+
+- name: Ensure shared transmission downloads and watch directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ transmission_user }}"
+    group: "{{ transmission_group }}"
+    mode: '2775'
+  loop:
+    - "{{ transmission_downloads_dir }}"
+    - "{{ transmission_complete_dir }}"
+    - "{{ transmission_incomplete_dir }}"
+    - "{{ transmission_watch_dir }}"
+
+- name: Deploy transmission container environment file
+  ansible.builtin.template:
+    src: transmission.env.j2
+    dest: /etc/transmission/env
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: "{{ (transmission_rpc_password | default('', true) | length) > 0 }}"
+  notify: Restart transmission service
+
+- name: Ensure Podman Quadlet systemd directory exists
+  ansible.builtin.file:
+    path: /etc/containers/systemd
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Deploy Transmission Podman Quadlet unit
+  ansible.builtin.template:
+    src: transmission.container.j2
+    dest: "/etc/containers/systemd/{{ transmission_service_name }}.container"
+    owner: root
+    group: root
+    mode: '0644'
+  notify:
+    - Reload systemd daemon
+    - Restart transmission service
+
+- name: Flush handlers before starting Transmission Quadlet service
+  ansible.builtin.meta: flush_handlers
+
+- name: Ensure Transmission Quadlet service is started and enabled
+  ansible.builtin.systemd:
+    name: "{{ transmission_service_name }}.service"
+    enabled: true
+    state: started

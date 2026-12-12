@@ -1,0 +1,7 @@
+# Managed by Ansible (solar_hub_mcp role)
+# Included inside the {{ solar_hub_mcp_server_name }} VirtualHost
+<Location {{ solar_hub_mcp_path }}>
+    SetEnv no-gzip 1
+    ProxyPass http://{{ solar_hub_mcp_bind_address }}:{{ solar_hub_mcp_port }}{{ solar_hub_mcp_path }} flushpackets=on keepalive=on timeout={{ solar_hub_mcp_httpd_proxy_timeout | int }}
+    ProxyPassReverse http://{{ solar_hub_mcp_bind_address }}:{{ solar_hub_mcp_port }}{{ solar_hub_mcp_path }}
+</Location>

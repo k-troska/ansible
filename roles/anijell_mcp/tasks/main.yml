@@ -1,0 +1,39 @@
+---
+- name: Validate anijell_mcp role variables
+  ansible.builtin.assert:
+    that:
+      - anijell_mcp_install_method in ['local', 'git', 'pip']
+      - anijell_mcp_anijell_install_method in ['local', 'git', 'pip']
+      - anijell_mcp_install_method != 'local' or (anijell_mcp_local_src | length > 0)
+      - anijell_mcp_anijell_install_method != 'local' or (anijell_mcp_anijell_local_src | length > 0)
+      - anijell_mcp_service_state in ['started', 'stopped']
+      - anijell_mcp_path is match('^/.*')
+      - anijell_mcp_dev_max_rows | int >= 1
+    fail_msg: >-
+      Invalid anijell_mcp configuration. Check install methods,
+      anijell_mcp_service_state, and anijell_mcp_path.
+
+- name: Determine whether PostgreSQL client support is needed for anijell_mcp
+  ansible.builtin.set_fact:
+    anijell_mcp_use_postgres: >-
+      {{
+        (anijell_mcp_enable_postgres is sameas true)
+        or (
+          anijell_mcp_enable_postgres == 'auto'
+          and (groups.get('postgresql', []) | length > 0)
+          and (anijell_mcp_db_password | default('', true) | length > 0)
+        )
+      }}
+
+- name: Install anijell-mcp package and standalone runtime environment
+  ansible.builtin.include_tasks: install.yml
+
+- name: Configure anijell-mcp application settings
+  ansible.builtin.include_tasks: configure.yml
+
+- name: Configure anijell-mcp systemd service
+  ansible.builtin.include_tasks: systemd.yml
+
+- name: Configure Apache httpd /mcp proxy drop-in for anijell-mcp
+  ansible.builtin.include_tasks: httpd.yml
+  when: anijell_mcp_httpd_enabled | bool

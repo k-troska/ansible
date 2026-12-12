@@ -1,0 +1,35 @@
+---
+- name: Validate anijell role variables
+  ansible.builtin.assert:
+    that:
+      - anijell_install_method in ['local', 'git', 'pip']
+      - anijell_install_method != 'local' or (anijell_local_src | length > 0)
+      - anijell_install_method != 'git' or (anijell_git_repo | length > 0)
+      - anijell_install_method != 'pip' or (anijell_pip_package | length > 0)
+      - anijell_encoder in ['auto', 'nvidia', 'vaapi', 'software']
+      - anijell_encoder_prefer in ['nvidia', 'vaapi']
+      - anijell_encoder_fallback in ['software', 'vaapi', 'nvidia']
+      - anijell_service_state in ['started', 'stopped']
+    fail_msg: >-
+      Invalid anijell configuration. Check anijell_install_method,
+      anijell_encoder, anijell_encoder_prefer, anijell_encoder_fallback,
+      and anijell_service_state.
+
+- name: Discover PostgreSQL, Jellyfin, and Transmission integrations
+  ansible.builtin.include_tasks: discover_services.yml
+
+- name: Install anijell package and runtime environment
+  ansible.builtin.include_tasks: install.yml
+
+- name: Detect GPU hardware and FFmpeg encoder support
+  ansible.builtin.include_tasks: detect_encoder.yml
+
+- name: Configure anijell application settings
+  ansible.builtin.include_tasks: configure.yml
+
+- name: Configure anijell systemd service
+  ansible.builtin.include_tasks: systemd.yml
+
+- name: Configure Apache httpd reverse proxy for anijell
+  ansible.builtin.include_tasks: httpd.yml
+  when: anijell_httpd_enabled | bool

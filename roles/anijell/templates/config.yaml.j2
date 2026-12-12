@@ -1,0 +1,118 @@
+# Managed by Ansible (anijell role)
+# Resolved encoder: {{ anijell_resolved_encoder }} (configured: {{ anijell_encoder }})
+database: {{ anijell_effective_database | to_json }}
+
+jellyfin:
+  url: {{ anijell_effective_jellyfin_url | to_json }}
+  api_key: {{ anijell_effective_jellyfin_api_key | to_json }}
+  user_id: {{ anijell_jellyfin_user_id | to_json }}
+  language: {{ anijell_jellyfin_language | to_json }}
+{% if anijell_jellyfin_public_url %}
+  public_url: {{ anijell_jellyfin_public_url | to_json }}
+{% endif %}
+
+libraries:
+{% for lib in anijell_libraries %}
+  - id: {{ lib.id | to_json }}
+    types:
+{% for t in lib.types %}
+      - {{ t | to_json }}
+{% endfor %}
+{% if lib.genres is defined and lib.genres %}
+    genres:
+{% for g in lib.genres %}
+      - {{ g | to_json }}
+{% endfor %}
+{% endif %}
+{% if lib.origin_countries is defined and lib.origin_countries %}
+    origin_countries:
+{% for c in lib.origin_countries %}
+      - {{ c | to_json }}
+{% endfor %}
+{% endif %}
+{% if lib.locations is defined and lib.locations %}
+    locations:
+{% for loc in lib.locations %}
+      - {{ loc | to_json }}
+{% endfor %}
+{% endif %}
+{% if lib.ssh_locations is defined and lib.ssh_locations %}
+    ssh_locations:
+{% for loc in lib.ssh_locations %}
+      - {{ loc | to_json }}
+{% endfor %}
+{% endif %}
+{% endfor %}
+
+tmdb:
+  api_key: {{ vault_anijell_tmdb_api_key }}
+  enabled: {{ (anijell_tmdb_enabled | bool) }}
+  fallback_enabled: {{ (anijell_tmdb_fallback_enabled | bool) }}
+  rate_limit_delay_seconds: {{ anijell_tmdb_rate_limit_delay_seconds | float }}
+  max_retries: {{ anijell_tmdb_max_retries | int }}
+  retry_delay_seconds: {{ anijell_tmdb_retry_delay_seconds | float }}
+  pending_queue_max_age_days: {{ anijell_tmdb_pending_queue_max_age_days | int }}
+
+rss:
+  feeds:
+{% for feed in anijell_rss_feeds %}
+    - {{ feed | to_json }}
+{% endfor %}
+  preferred_resolutions:
+{% for res in anijell_rss_preferred_resolutions %}
+    - {{ res | to_json }}
+{% endfor %}
+  excluded_resolutions:
+{% for res in anijell_rss_excluded_resolutions %}
+    - {{ res | to_json }}
+{% endfor %}
+  preferred_groups:
+{% for grp in anijell_rss_preferred_groups %}
+    - {{ grp | to_json }}
+{% endfor %}
+  audio_preference: {{ anijell_rss_audio_preference | to_json }}
+  prefer_multi_subs: {{ (anijell_rss_prefer_multi_subs | bool) | to_json }}
+
+torrent:
+  output_dir: {{ anijell_effective_torrent_output_dir | to_json }}
+  delivery_mode: {{ anijell_torrent_delivery_mode | to_json }}
+  magnet_fallback: {{ (anijell_torrent_magnet_fallback | bool) | to_json }}
+  transmission:
+    url: {{ anijell_effective_transmission_url | to_json }}
+    username: {{ anijell_effective_transmission_username | to_json }}
+    password: {{ anijell_effective_transmission_password | to_json }}
+    download_dir: {{ anijell_effective_transmission_download_dir | to_json }}
+    paused: {{ (anijell_transmission_paused | bool) | to_json }}
+    remove_after_ingest: {{ (anijell_transmission_remove_after_ingest | bool) | to_json }}
+
+ingest:
+  watch_dir: {{ anijell_effective_ingest_watch_dir | to_json }}
+  original_dir: {{ anijell_ingest_original_dir | to_json }}
+  keep_original: {{ (anijell_ingest_keep_original | bool) | to_json }}
+  min_age_seconds: {{ anijell_ingest_min_age_seconds | float }}
+  poll_interval_seconds: {{ anijell_ingest_poll_interval_seconds | float }}
+  encoder: {{ anijell_resolved_encoder | to_json }}
+  vaapi_device: {{ anijell_resolved_vaapi_device | to_json }}
+  video_codec: {{ anijell_ingest_video_codec | to_json }}
+  audio_codec: {{ anijell_ingest_audio_codec | to_json }}
+  subtitle_codec: {{ anijell_ingest_subtitle_codec | to_json }}
+  ffmpeg: {{ anijell_ingest_ffmpeg | to_json }}
+  ffprobe: {{ anijell_ingest_ffprobe | to_json }}
+  no_ssh: {{ (anijell_effective_ingest_no_ssh | bool) | to_json }}
+  ssh_host: {{ anijell_effective_ingest_ssh_host | to_json }}
+  ssh_user: {{ anijell_ingest_ssh_user | to_json }}
+  ssh_port: {{ anijell_ingest_ssh_port | int }}
+  rsync: {{ anijell_ingest_rsync | to_json }}
+  refresh_jellyfin: {{ (anijell_ingest_refresh_jellyfin | bool) | to_json }}
+
+ui:
+  host: {{ anijell_ui_host | to_json }}
+  port: {{ anijell_ui_port | int }}
+
+daemon:
+  rss_interval_seconds: {{ anijell_daemon_rss_interval_seconds | float }}
+  ingest_interval_seconds: {{ anijell_daemon_ingest_interval_seconds | float }}
+  fetch_torrents_on_sync: {{ (anijell_daemon_fetch_torrents_on_sync | bool) | to_json }}
+  run_on_startup: {{ (anijell_daemon_run_on_startup | bool) | to_json }}
+  api_only: {{ (anijell_daemon_api_only | bool) | to_json }}
+  frontend_dir: {{ anijell_frontend_dir | to_json }}

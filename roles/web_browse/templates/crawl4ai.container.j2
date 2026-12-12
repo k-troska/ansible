@@ -1,0 +1,22 @@
+[Unit]
+Description=Crawl4AI Web Extraction & MCP Server (Podman Quadlet)
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+Image={{ web_browse_crawl4ai_image }}
+ContainerName={{ web_browse_crawl4ai_container_name }}
+Network={{ web_browse_network_name }}.network
+{% if web_browse_crawl4ai_auto_update | bool %}
+AutoUpdate=registry
+{% endif %}
+ShmSize={{ web_browse_crawl4ai_shm_size }}
+EnvironmentFile={{ web_browse_crawl4ai_env_file }}
+PublishPort={{ web_browse_crawl4ai_bind_address }}:{{ web_browse_crawl4ai_port | int }}:11235
+
+[Service]
+Restart=always
+TimeoutStartSec=120
+
+[Install]
+WantedBy=multi-user.target default.target

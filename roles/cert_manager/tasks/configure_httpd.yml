@@ -1,0 +1,62 @@
+---
+- name: Check if SSL certificate for Jellyfin exists
+  ansible.builtin.stat:
+    path: "{{ certbot_config_dir }}/live/jellyfin/fullchain.pem"
+  register: jellyfin_cert_stat
+
+- name: Check if SSL certificate for Nextcloud exists
+  ansible.builtin.stat:
+    path: "{{ certbot_config_dir }}/live/nextcloud/fullchain.pem"
+  register: nextcloud_cert_stat
+
+- name: Check if SSL certificate for server exists
+  ansible.builtin.stat:
+    path: "{{ certbot_config_dir }}/live/server/fullchain.pem"
+  register: server_cert_stat
+
+- name: Deploy Jellyfin SSL virtual host configuration
+  ansible.builtin.template:
+    src: httpd/99-jellyfin.conf.j2
+    dest: "{{ httpd_conf_dir }}/99-jellyfin.conf"
+    owner: root
+    group: root
+    mode: '0644'
+    setype: httpd_config_t
+  when:
+    - jellyfin_cert_stat.stat.exists
+    - "'jellyfin' not in group_names"
+  notify: Reload httpd
+
+- name: Deploy Nextcloud SSL virtual host configuration
+  ansible.builtin.template:
+    src: httpd/99-nextcloud.conf.j2
+    dest: "{{ httpd_conf_dir }}/99-nextcloud.conf"
+    owner: root
+    group: root
+    mode: '0644'
+    setype: httpd_config_t
+  when: nextcloud_cert_stat.stat.exists
+  notify: Reload httpd
+
+- name: Deploy server SSL virtual host configuration
+  ansible.builtin.template:
+    src: httpd/99-server.conf.j2
+    dest: "{{ httpd_conf_dir }}/99-server.conf"
+    owner: root
+    group: root
+    mode: '0644'
+    setype: httpd_config_t
+  when: server_cert_stat.stat.exists
+  notify: Reload httpd
+
+- name: Test Apache configuration syntax
+  ansible.builtin.command: apachectl configtest
+  register: apache_syntax_check
+  changed_when: false
+  when: jellyfin_cert_stat.stat.exists or nextcloud_cert_stat.stat.exists or server_cert_stat.stat.exists
+
+- name: Ensure httpd service is running and enabled
+  ansible.builtin.service:
+    name: "{{ 'apache2' if ansible_facts['os_family'] == 'Debian' else 'httpd' }}"
+    state: started
+    enabled: true

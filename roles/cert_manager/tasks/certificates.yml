@@ -1,0 +1,34 @@
+---
+- name: Check existing certificates
+  ansible.builtin.stat:
+    path: "{{ certbot_config_dir }}/live/{{ item.name }}/fullchain.pem"
+  loop: "{{ certificates }}"
+  register: cert_stat_results
+
+- name: Issue initial certificates if not present
+  ansible.builtin.command: >
+    certbot certonly
+    --non-interactive
+    --agree-tos
+    --email {{ certbot_email }}
+    --dns-ovh
+    --dns-ovh-credentials {{ certbot_ovh_ini_path }}
+    --dns-ovh-propagation-seconds {{ certbot_dns_propagation_seconds }}
+    -d {{ item.item.domain }}
+    --cert-name {{ item.item.name }}
+    {{ '--key-type ' + item.item.key_type if item.item.key_type is defined else '' }}
+    {{ '--rsa-key-size ' + (item.item.rsa_key_size | string) if item.item.rsa_key_size is defined else '' }}
+    {{ '--staging' if certbot_staging else '' }}
+  loop: "{{ cert_stat_results.results }}"
+  when: not item.stat.exists
+  register: initial_cert_issue
+  changed_when: initial_cert_issue.rc == 0
+
+- name: Run initial post-hook for newly issued certificates
+  ansible.builtin.shell: "{{ item.item.item.post_hook }}"
+  loop: "{{ initial_cert_issue.results }}"
+  when:
+    - item.changed | default(false)
+    - item.item.item.post_hook is defined
+    - item.item.item.post_hook | length > 0
+  changed_when: true

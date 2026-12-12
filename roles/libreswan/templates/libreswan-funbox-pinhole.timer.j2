@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodically verify and restore Libreswan IPv6 firewall rules on Orange Funbox router
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec={{ libreswan_router_firewall_interval }}
+AccuracySec=30s
+Unit=libreswan-funbox-pinhole.service
+
+[Install]
+WantedBy=timers.target

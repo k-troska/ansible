@@ -1,0 +1,15 @@
+---
+- name: Install Jellyfin server and media library directories
+  ansible.builtin.include_tasks: install.yml
+
+- name: Provision Jellyfin PostgreSQL role and database
+  ansible.builtin.include_tasks: postgresql.yml
+  when: jellyfin_enable_postgres | bool
+
+- name: Provision Jellyfin admin user, library, and Anijell API token
+  ansible.builtin.include_tasks: provision_api.yml
+  when: (jellyfin_admin_password | default('', true) | length) > 0
+
+- name: Configure Apache httpd reverse proxy for Jellyfin
+  ansible.builtin.include_tasks: httpd.yml
+  when: jellyfin_httpd_enabled | bool

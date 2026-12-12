@@ -1,0 +1,23 @@
+---
+- name: Deploy Libreswan connection configuration
+  ansible.builtin.template:
+    src: android.conf.j2
+    dest: "{{ libreswan_config_path }}/android.conf"
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Restart libreswan
+
+- name: Deploy Libreswan pre-shared key
+  ansible.builtin.template:
+    src: android.secrets.j2
+    dest: "{{ libreswan_secrets_path }}/android.secrets"
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+  notify: Restart libreswan
+
+- name: Check Libreswan configuration syntax
+  ansible.builtin.command: ipsec addconn --checkconfig
+  changed_when: false

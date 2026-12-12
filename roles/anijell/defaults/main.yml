@@ -1,0 +1,150 @@
+---
+# Service account and filesystem layout
+anijell_user: "anijell"
+anijell_group: "anijell"
+anijell_extra_groups: []
+anijell_install_dir: "/opt/anijell"
+anijell_src_dir: "{{ anijell_install_dir }}/src"
+anijell_venv_dir: "{{ anijell_install_dir }}/.venv"
+anijell_frontend_dir: "{{ anijell_install_dir }}/frontend"
+anijell_bin_symlink: "/usr/local/bin/anijell"
+anijell_config_dir: "/etc/anijell"
+anijell_config_file: "{{ anijell_config_dir }}/config.yaml"
+anijell_data_dir: "/var/lib/anijell"
+anijell_cache_dir: "{{ anijell_data_dir }}/.cache/anijell"
+anijell_database: "{{ anijell_data_dir }}/anijell.db"
+
+# PostgreSQL integration: auto | true | false
+anijell_enable_postgres: "auto"
+anijell_pg_host: "auto"
+anijell_pg_port: 5432
+anijell_db_name: "anijell"
+anijell_db_user: "anijell"
+anijell_db_password: ""
+
+# Package installation method: local | git | pip
+anijell_install_method: "local"
+anijell_local_src: "/home/user/Projects/anijell"
+anijell_git_repo: "https://github.com/example/anijell.git"
+anijell_git_version: "master"
+anijell_pip_package: "anijell"
+anijell_install_ffmpeg: true
+anijell_manage_runtime_dirs: true
+anijell_manage_library_root_dir: false
+anijell_manage_library_acl: true
+
+# Automatic GPU encoder detection: auto | nvidia | vaapi | software
+anijell_encoder: "auto"
+anijell_encoder_prefer: "nvidia"
+anijell_encoder_fallback: "software"
+anijell_encoder_check_ffmpeg: true
+anijell_vaapi_device: "auto"
+
+# Optional overrides for testing detect_gpu_encoder.py
+anijell_gpu_detect_pci_root: ""
+anijell_gpu_detect_drm_root: ""
+anijell_gpu_detect_dev_root: ""
+anijell_gpu_detect_skip_nvidia_smi: false
+
+# Jellyfin settings (supports "auto" discovery from [jellyfin] group)
+anijell_jellyfin_url: "auto"
+anijell_jellyfin_api_key: ""
+anijell_jellyfin_user_id: null
+anijell_jellyfin_language: "en-US"
+anijell_jellyfin_public_url: null
+
+# Managed libraries (Anijell 3.0.0+ unified schema)
+anijell_libraries:
+  - id: "Anime"
+    types:
+      - "tv"
+    genres:
+      - "animation"
+    origin_countries:
+      - "JP"
+      - "KR"
+      - "CN"
+  - id: "Anime Filmy"
+    types:
+      - "movie"
+    genres:
+      - "animation"
+    origin_countries:
+      - "JP"
+      - "KR"
+      - "CN"
+
+# RSS feeds & release preferences
+anijell_rss_feeds:
+  - "https://subsplease.org/rss/?t&r=1080"
+  - "https://nyaa.si/?page=rss&q=%5BToonsHub%5D&c=1_2&f=0"
+anijell_rss_preferred_resolutions:
+  - "1080p"
+  - "720p"
+anijell_rss_excluded_resolutions:
+  - "480p"
+  - "360p"
+anijell_rss_preferred_groups:
+  - "SubsPlease"
+  - "ToonsHub"
+anijell_rss_audio_preference: "any"
+anijell_rss_prefer_multi_subs: true
+
+# Torrent & Transmission settings (supports "auto" discovery from [transmission] group)
+anijell_torrent_output_dir: "auto"
+anijell_torrent_delivery_mode: "auto"
+anijell_torrent_magnet_fallback: true
+anijell_transmission_url: "auto"
+anijell_transmission_username: "auto"
+anijell_transmission_password: "auto"
+anijell_transmission_download_dir: "auto"
+anijell_transmission_paused: false
+anijell_transmission_remove_after_ingest: true
+
+# Ingest & encoding settings (supports "auto" discovery from [jellyfin]/[transmission])
+anijell_ingest_watch_dir: "auto"
+anijell_ingest_original_dir: null
+anijell_ingest_keep_original: false
+anijell_ingest_min_age_seconds: 15
+anijell_ingest_poll_interval_seconds: 30
+anijell_ingest_video_codec: null
+anijell_ingest_audio_codec: null
+anijell_ingest_subtitle_codec: null
+anijell_ingest_ffmpeg: "ffmpeg"
+anijell_ingest_ffprobe: "ffprobe"
+anijell_ingest_no_ssh: "auto"
+anijell_ingest_ssh_host: "auto"
+anijell_ingest_ssh_user: null
+anijell_ingest_ssh_port: 22
+anijell_ingest_rsync: "rsync"
+anijell_ingest_refresh_jellyfin: false
+
+# Web UI & daemon settings
+anijell_ui_host: "127.0.0.1"
+anijell_ui_port: 8765
+anijell_daemon_rss_interval_seconds: 1800
+anijell_daemon_ingest_interval_seconds: 60
+anijell_daemon_fetch_torrents_on_sync: true
+anijell_daemon_run_on_startup: true
+anijell_daemon_api_only: true
+
+# Systemd service settings
+anijell_service_name: "anijell"
+anijell_service_enabled: true
+anijell_service_state: "started"
+
+# Apache httpd integration
+anijell_httpd_enabled: false
+anijell_httpd_server_name: "anijell.local.example.com"
+anijell_httpd_conf_dir: "{{ '/etc/apache2/sites-available' if ansible_facts['os_family'] == 'Debian' else '/etc/httpd/conf.d' }}"
+anijell_httpd_ssl_cert_path: "/etc/letsencrypt/live/anijell/fullchain.pem"
+anijell_httpd_ssl_key_path: "/etc/letsencrypt/live/anijell/privkey.pem"
+
+# TMDB integration
+vault_anijell_tmdb_api_key: null
+anijell_tmdb_enabled: false
+anijell_tmdb_fallback_enabled: true
+anijell_tmdb_rate_limit_delay_seconds: 0.2
+anijell_tmdb_max_retries: 3
+anijell_tmdb_retry_delay_seconds: 1.0
+anijell_tmdb_pending_queue_max_age_days: 7

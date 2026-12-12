@@ -1,0 +1,20 @@
+---
+- name: Validate solar_hub_mcp role variables
+  ansible.builtin.assert:
+    that:
+      - solar_hub_mcp_install_method in ['local_build', 'git_build', 'image']
+      - solar_hub_mcp_service_state in ['started', 'stopped']
+    fail_msg: "Invalid solar_hub_mcp role configuration"
+
+- name: Install Podman and build solar-hub-mcp container image
+  ansible.builtin.include_tasks: install.yml
+
+- name: Configure solar-hub-mcp YAML settings
+  ansible.builtin.include_tasks: configure.yml
+
+- name: Deploy solar-hub-mcp Podman Quadlet unit
+  ansible.builtin.include_tasks: quadlet.yml
+
+- name: Configure Apache httpd /mcp reverse proxy for solar-hub-mcp
+  ansible.builtin.include_tasks: httpd.yml
+  when: solar_hub_mcp_httpd_enabled | bool

@@ -1,0 +1,61 @@
+---
+- name: Build GPU encoder detection script arguments
+  ansible.builtin.set_fact:
+    anijell_gpu_detect_args: >-
+      --ffmpeg {{ anijell_ingest_ffmpeg | quote }}
+      --vaapi-device {{ anijell_vaapi_device | quote }}
+      --prefer {{ anijell_encoder_prefer | quote }}
+      --fallback {{ anijell_encoder_fallback | quote }}
+      {% if not (anijell_encoder_check_ffmpeg | bool) %}--no-check-ffmpeg{% endif %}
+      {% if (anijell_gpu_detect_pci_root | default('', true) | length) > 0 %}--pci-root {{ anijell_gpu_detect_pci_root | quote }}{% endif %}
+      {% if (anijell_gpu_detect_drm_root | default('', true) | length) > 0 %}--drm-root {{ anijell_gpu_detect_drm_root | quote }}{% endif %}
+      {% if (anijell_gpu_detect_dev_root | default('', true) | length) > 0 %}--dev-root {{ anijell_gpu_detect_dev_root | quote }}{% endif %}
+      {% if anijell_gpu_detect_skip_nvidia_smi | bool %}--skip-nvidia-smi{% endif %}
+
+- name: Probe target host GPU hardware and FFmpeg encoder capabilities
+  ansible.builtin.script:
+    cmd: "detect_gpu_encoder.py {{ anijell_gpu_detect_args }}"
+  args:
+    executable: python3
+  register: anijell_gpu_probe_raw
+  changed_when: false
+
+- name: Parse GPU detection result
+  ansible.builtin.set_fact:
+    anijell_gpu_detection: >-
+      {{
+        anijell_gpu_probe_raw.stdout_lines
+        | default([])
+        | map('trim')
+        | select('match', '^\{.*\}$')
+        | list
+        | last
+        | from_json
+      }}
+
+- name: Resolve effective encoder and VAAPI device
+  ansible.builtin.set_fact:
+    anijell_resolved_encoder: >-
+      {{
+        anijell_gpu_detection.encoder
+        if anijell_encoder == 'auto'
+        else anijell_encoder
+      }}
+    anijell_resolved_vaapi_device: >-
+      {{
+        anijell_gpu_detection.vaapi_device
+        if anijell_vaapi_device == 'auto'
+        else anijell_vaapi_device
+      }}
+
+- name: Report GPU encoder detection summary
+  ansible.builtin.debug:
+    msg:
+      configured_encoder: "{{ anijell_encoder }}"
+      resolved_encoder: "{{ anijell_resolved_encoder }}"
+      resolved_vaapi_device: "{{ anijell_resolved_vaapi_device }}"
+      detected_gpus: "{{ anijell_gpu_detection.detected_gpus }}"
+      nvidia_driver_ready: "{{ anijell_gpu_detection.nvidia_driver_ready }}"
+      ffmpeg_encoders: "{{ anijell_gpu_detection.ffmpeg }}"
+      reason: "{{ anijell_gpu_detection.reason }}"
+      warnings: "{{ anijell_gpu_detection.warnings }}"

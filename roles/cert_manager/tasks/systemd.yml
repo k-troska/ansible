@@ -1,0 +1,31 @@
+---
+- name: Deploy systemd renewal service per certificate
+  ansible.builtin.template:
+    src: cert-renew.service.j2
+    dest: "/etc/systemd/system/cert-renew-{{ item.name }}.service"
+    owner: root
+    group: root
+    mode: '0644'
+  loop: "{{ certificates }}"
+  notify: Reload systemd daemon
+
+- name: Deploy systemd renewal timer per certificate
+  ansible.builtin.template:
+    src: cert-renew.timer.j2
+    dest: "/etc/systemd/system/cert-renew-{{ item.name }}.timer"
+    owner: root
+    group: root
+    mode: '0644'
+  loop: "{{ certificates }}"
+  notify: Reload systemd daemon
+
+- name: Flush handlers to reload systemd daemon immediately
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start systemd timers for each certificate
+  ansible.builtin.systemd:
+    name: "cert-renew-{{ item.name }}.timer"
+    state: started
+    enabled: true
+  loop: "{{ certificates }}"
+

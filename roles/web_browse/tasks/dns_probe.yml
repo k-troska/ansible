@@ -1,0 +1,30 @@
+---
+- name: Deploy web-browse DNS probe script
+  ansible.builtin.template:
+    src: web-browse-dns-probe.sh.j2
+    dest: /usr/local/sbin/web-browse-dns-probe.sh
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Deploy web-browse DNS probe systemd units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    owner: root
+    group: root
+    mode: '0644'
+  loop:
+    - web-browse-dns-probe.service
+    - web-browse-dns-probe.timer
+  notify: Reload systemd daemon
+
+- name: Flush handlers before enabling web-browse DNS probe timer
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable web-browse DNS probe timer
+  ansible.builtin.systemd:
+    name: web-browse-dns-probe.timer
+    enabled: "{{ (web_browse_dns_probe_enabled | bool) and (web_browse_service_state == 'started') }}"
+    state: "{{ 'started' if web_browse_service_state == 'started' else 'stopped' }}"
+  notify: Restart web-browse DNS probe timer

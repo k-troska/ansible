@@ -1,0 +1,98 @@
+---
+- name: Install PostgreSQL packages on RedHat-family systems
+  ansible.builtin.dnf:
+    name:
+      - postgresql-server
+      - postgresql
+      - postgresql-contrib
+    state: present
+  when: ansible_facts['os_family'] == 'RedHat'
+
+- name: Install PostgreSQL packages on Debian-family systems
+  ansible.builtin.apt:
+    name:
+      - postgresql
+      - postgresql-contrib
+    state: present
+    update_cache: true
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: Check if RedHat PostgreSQL cluster is already initialized
+  ansible.builtin.stat:
+    path: /var/lib/pgsql/data/PG_VERSION
+  register: pg_redhat_version_stat
+  when: ansible_facts['os_family'] == 'RedHat'
+
+- name: Initialize PostgreSQL database cluster on RedHat-family systems
+  ansible.builtin.command: postgresql-setup --initdb
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - not pg_redhat_version_stat.stat.exists
+  changed_when: true
+
+- name: Discover PostgreSQL configuration directory
+  ansible.builtin.find:
+    paths:
+      - /var/lib/pgsql/data
+      - /etc/postgresql
+    patterns: postgresql.conf
+    recurse: true
+  register: pg_conf_find
+
+- name: Assert PostgreSQL configuration file was found
+  ansible.builtin.assert:
+    that:
+      - pg_conf_find.files | length > 0
+    fail_msg: "Could not locate postgresql.conf under /var/lib/pgsql/data or /etc/postgresql"
+
+- name: Set PostgreSQL config file paths
+  ansible.builtin.set_fact:
+    postgresql_conf_path: "{{ pg_conf_find.files[0].path }}"
+    postgresql_hba_path: "{{ pg_conf_find.files[0].path | dirname }}/pg_hba.conf"
+
+- name: Configure listen_addresses and port in postgresql.conf
+  ansible.builtin.lineinfile:
+    path: "{{ postgresql_conf_path }}"
+    regexp: "{{ item.regexp }}"
+    line: "{{ item.line }}"
+    backrefs: false
+  loop:
+    - regexp: "^#?listen_addresses\\s*="
+      line: "listen_addresses = '{{ postgresql_listen_addresses }}'"
+    - regexp: "^#?port\\s*="
+      line: "port = {{ postgresql_port }}"
+  notify: Restart postgresql
+
+- name: Configure scram-sha-256 client authentication entries in pg_hba.conf
+  ansible.builtin.blockinfile:
+    path: "{{ postgresql_hba_path }}"
+    marker: "# {mark} ANSIBLE MANAGED POSTGRESQL AUTH"
+    insertbefore: "^#?host\\s+all\\s+all\\s+127\\.0\\.0\\.1/32"
+    block: |
+      host    all             all             127.0.0.1/32            scram-sha-256
+      host    all             all             ::1/128                 scram-sha-256
+      {% for cidr in postgresql_allowed_cidrs %}
+      host    all             all             {{ cidr }}              scram-sha-256
+      {% endfor %}
+  notify: Reload postgresql
+
+- name: Flush handlers before ensuring postgresql service is active
+  ansible.builtin.meta: flush_handlers
+
+- name: Ensure PostgreSQL service is enabled and started
+  ansible.builtin.systemd:
+    name: "{{ postgresql_service_name }}"
+    enabled: true
+    state: started
+
+- name: Provision configured PostgreSQL databases and roles
+  ansible.builtin.include_tasks: provision_db.yml
+  loop: "{{ postgresql_databases }}"
+  loop_control:
+    loop_var: pg_db_item
+    label: "{{ pg_db_item.name | default('') }}"
+  vars:
+    pg_db_name: "{{ pg_db_item.name }}"
+    pg_db_user: "{{ pg_db_item.user }}"
+    pg_db_password: "{{ pg_db_item.password }}"
+  when: postgresql_databases | length > 0

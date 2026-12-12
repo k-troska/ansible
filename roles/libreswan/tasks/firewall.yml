@@ -1,0 +1,255 @@
+---
+- name: Check for firewalld
+  ansible.builtin.stat:
+    path: /usr/bin/firewall-cmd
+  register: libreswan_firewall_cmd
+  when: ansible_facts['os_family'] == 'RedHat'
+
+- name: Check firewalld state
+  ansible.builtin.command: firewall-cmd --state
+  register: libreswan_firewalld_state
+  failed_when: false
+  changed_when: false
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - libreswan_firewall_cmd.stat.exists
+
+- name: Check permanent firewalld IKE and ESP rules
+  ansible.builtin.command:
+    argv:
+      - firewall-cmd
+      - --permanent
+      - --query-rich-rule
+      - "{{ item }}"
+  loop:
+    - 'rule family="ipv6" port port="500" protocol="udp" accept'
+    - 'rule family="ipv6" port port="4500" protocol="udp" accept'
+    - 'rule family="ipv6" protocol value="esp" accept'
+  register: libreswan_firewalld_port_checks
+  failed_when: false
+  changed_when: false
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - libreswan_firewall_cmd.stat.exists
+    - libreswan_firewalld_state.rc == 0
+
+- name: Add permanent IKE and ESP rules to firewalld
+  ansible.builtin.command:
+    argv:
+      - firewall-cmd
+      - --permanent
+      - --add-rich-rule
+      - "{{ item.item }}"
+  loop: "{{ libreswan_firewalld_port_checks.results | default([]) }}"
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - item.rc is defined
+    - item.rc != 0
+  changed_when: true
+  notify: Reload firewalld
+
+- name: Check permanent firewalld intra-zone forwarding
+  ansible.builtin.command: firewall-cmd --permanent --query-forward
+  register: libreswan_firewalld_forward_check
+  failed_when: false
+  changed_when: false
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - libreswan_firewall_cmd.stat.exists
+    - libreswan_firewalld_state.rc == 0
+
+- name: Enable permanent firewalld intra-zone forwarding
+  ansible.builtin.command: firewall-cmd --permanent --add-forward
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - libreswan_firewalld_forward_check.rc is defined
+    - libreswan_firewalld_forward_check.rc != 0
+  changed_when: true
+  notify: Reload firewalld
+
+- name: Check permanent firewalld VPN masquerade rules
+  ansible.builtin.command:
+    argv:
+      - firewall-cmd
+      - --permanent
+      - --query-rich-rule
+      - "{{ item }}"
+  loop:
+    - 'rule family="ipv4" source address="{{ libreswan_client_ipv4_subnet }}" destination address="{{ libreswan_lan_ipv4_subnet }}" masquerade'
+    - 'rule family="ipv6" source address="{{ libreswan_client_ipv6_subnet }}" destination address="{{ libreswan_lan_ipv6_subnet }}" masquerade'
+  register: libreswan_firewalld_masquerade_checks
+  failed_when: false
+  changed_when: false
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - libreswan_firewall_cmd.stat.exists
+    - libreswan_firewalld_state.rc == 0
+
+- name: Add permanent firewalld VPN masquerade rules
+  ansible.builtin.command:
+    argv:
+      - firewall-cmd
+      - --permanent
+      - --add-rich-rule
+      - "{{ item.item }}"
+  loop: "{{ libreswan_firewalld_masquerade_checks.results | default([]) }}"
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - item.rc is defined
+    - item.rc != 0
+  changed_when: true
+  notify: Reload firewalld
+
+- name: Define legacy firewalld direct rules to clean up
+  ansible.builtin.set_fact:
+    libreswan_legacy_direct_rules:
+      - family: ipv4
+        table: filter
+        chain: FORWARD
+        args: "-s 10.99.0.0/24 -d {{ libreswan_lan_ipv4_subnet }} -j ACCEPT"
+      - family: ipv4
+        table: filter
+        chain: FORWARD
+        args: "-s {{ libreswan_lan_ipv4_subnet }} -d 10.99.0.0/24 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"
+      - family: ipv4
+        table: nat
+        chain: POSTROUTING
+        args: "-s 10.99.0.0/24 -d {{ libreswan_lan_ipv4_subnet }} -j MASQUERADE"
+      - family: ipv4
+        table: filter
+        chain: FORWARD
+        args: "-s {{ libreswan_client_ipv4_subnet }} -d {{ libreswan_lan_ipv4_subnet }} -j ACCEPT"
+      - family: ipv4
+        table: filter
+        chain: FORWARD
+        args: "-s {{ libreswan_lan_ipv4_subnet }} -d {{ libreswan_client_ipv4_subnet }} -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"
+      - family: ipv4
+        table: nat
+        chain: POSTROUTING
+        args: "-s {{ libreswan_client_ipv4_subnet }} -d {{ libreswan_lan_ipv4_subnet }} -j MASQUERADE"
+      - family: ipv6
+        table: filter
+        chain: FORWARD
+        args: "-s {{ libreswan_client_ipv6_subnet }} -d {{ libreswan_lan_ipv6_subnet }} -j ACCEPT"
+      - family: ipv6
+        table: filter
+        chain: FORWARD
+        args: "-s {{ libreswan_lan_ipv6_subnet }} -d {{ libreswan_client_ipv6_subnet }} -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT"
+      - family: ipv6
+        table: nat
+        chain: POSTROUTING
+        args: "-s {{ libreswan_client_ipv6_subnet }} -d {{ libreswan_lan_ipv6_subnet }} -j MASQUERADE"
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - libreswan_firewall_cmd.stat.exists
+    - libreswan_firewalld_state.rc == 0
+
+- name: Check legacy permanent firewalld direct rules
+  ansible.builtin.command: >-
+    firewall-cmd --permanent --direct --query-rule {{ item.family }}
+    {{ item.table }} {{ item.chain }} 0 {{ item.args }}
+  loop: "{{ libreswan_legacy_direct_rules | default([]) }}"
+  register: libreswan_firewalld_legacy_rule_checks
+  failed_when: false
+  changed_when: false
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - libreswan_firewall_cmd.stat.exists
+    - libreswan_firewalld_state.rc == 0
+
+- name: Remove legacy permanent firewalld direct rules
+  ansible.builtin.command: >-
+    firewall-cmd --permanent --direct --remove-rule {{ item.item.family }}
+    {{ item.item.table }} {{ item.item.chain }} 0 {{ item.item.args }}
+  loop: "{{ libreswan_firewalld_legacy_rule_checks.results | default([]) }}"
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - item.rc is defined
+    - item.rc == 0
+  changed_when: true
+  notify: Reload firewalld
+
+- name: Check for UFW
+  ansible.builtin.stat:
+    path: /usr/sbin/ufw
+  register: libreswan_ufw
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: Check UFW state
+  ansible.builtin.command: ufw status
+  register: libreswan_ufw_status
+  failed_when: false
+  changed_when: false
+  when:
+    - ansible_facts['os_family'] == 'Debian'
+    - libreswan_ufw.stat.exists
+
+- name: Ensure UFW IPv6 support is enabled
+  ansible.builtin.lineinfile:
+    path: /etc/default/ufw
+    regexp: '^IPV6='
+    line: 'IPV6=yes'
+  notify: Reload ufw
+  when:
+    - ansible_facts['os_family'] == 'Debian'
+    - libreswan_ufw.stat.exists
+    - "'Status: active' in libreswan_ufw_status.stdout"
+
+- name: Allow IPv6 IKE and ESP in UFW
+  ansible.builtin.command: >-
+    ufw allow from ::/0 to any {{ item }}
+  loop:
+    - port 500 proto udp
+    - port 4500 proto udp
+    - proto esp
+  register: libreswan_ufw_ports
+  changed_when: "'Skipping adding existing rule' not in libreswan_ufw_ports.stdout"
+  when:
+    - ansible_facts['os_family'] == 'Debian'
+    - libreswan_ufw.stat.exists
+    - "'Status: active' in libreswan_ufw_status.stdout"
+
+- name: Add UFW route rules for VPN-to-LAN traffic
+  ansible.builtin.command: >-
+    ufw route allow from {{ item.source }} to {{ item.destination }}
+  loop:
+    - { source: "{{ libreswan_client_ipv4_subnet }}", destination: "{{ libreswan_lan_ipv4_subnet }}" }
+    - { source: "{{ libreswan_client_ipv6_subnet }}", destination: "{{ libreswan_lan_ipv6_subnet }}" }
+  register: libreswan_ufw_routes
+  changed_when: "'Skipping adding existing rule' not in libreswan_ufw_routes.stdout"
+  when:
+    - ansible_facts['os_family'] == 'Debian'
+    - libreswan_ufw.stat.exists
+    - "'Status: active' in libreswan_ufw_status.stdout"
+
+- name: Configure UFW IPv4 masquerading
+  ansible.builtin.blockinfile:
+    path: /etc/ufw/before.rules
+    insertbefore: BOF
+    marker: '# {mark} ANSIBLE LIBRESWAN IPV4 NAT'
+    block: |
+      *nat
+      :POSTROUTING ACCEPT [0:0]
+      -A POSTROUTING -s {{ libreswan_client_ipv4_subnet }} -d {{ libreswan_lan_ipv4_subnet }} -j MASQUERADE
+      COMMIT
+  notify: Reload ufw
+  when:
+    - ansible_facts['os_family'] == 'Debian'
+    - libreswan_ufw.stat.exists
+    - "'Status: active' in libreswan_ufw_status.stdout"
+
+- name: Configure UFW IPv6 masquerading
+  ansible.builtin.blockinfile:
+    path: /etc/ufw/before6.rules
+    insertbefore: BOF
+    marker: '# {mark} ANSIBLE LIBRESWAN IPV6 NAT'
+    block: |
+      *nat
+      :POSTROUTING ACCEPT [0:0]
+      -A POSTROUTING -s {{ libreswan_client_ipv6_subnet }} -d {{ libreswan_lan_ipv6_subnet }} -j MASQUERADE
+      COMMIT
+  notify: Reload ufw
+  when:
+    - ansible_facts['os_family'] == 'Debian'
+    - libreswan_ufw.stat.exists
+    - "'Status: active' in libreswan_ufw_status.stdout"

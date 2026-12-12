@@ -1,0 +1,55 @@
+---
+# System-wide crypto policy via crypto-policies (Fedora/RHEL).
+# Desired state: linux_crypto_policy base policy plus
+# linux_crypto_policy_subpolicies, e.g. "FUTURE:RSA2048".
+#
+# RSA2048 (min_rsa_size = 2048) is NOT shipped by the crypto-policies
+# package, so this role distributes the custom module itself before
+# applying the policy; update-crypto-policies resolves sub-policies from
+# /etc/crypto-policies/policies/modules/ as well as /usr/share/crypto-policies.
+
+- name: Ensure crypto-policies custom modules directory exists
+  ansible.builtin.file:
+    path: /etc/crypto-policies/policies/modules
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Distribute custom crypto-policy sub-policy modules
+  ansible.builtin.copy:
+    src: "{{ item }}.pmod"
+    dest: "/etc/crypto-policies/policies/modules/{{ item }}.pmod"
+    owner: root
+    group: root
+    mode: '0644'
+  loop: "{{ linux_crypto_policy_subpolicies }}"
+  register: linux_crypto_pmod_install
+
+- name: Read current system crypto-policy
+  ansible.builtin.command:
+    argv:
+      - update-crypto-policies
+      - --show
+  register: linux_crypto_policy_current
+  changed_when: false
+  check_mode: false
+
+- name: Set system crypto-policy
+  ansible.builtin.command:
+    argv:
+      - update-crypto-policies
+      - --set
+      - "{{ linux_crypto_policy_effective }}"
+  when: >-
+    (linux_crypto_policy_current.stdout | trim) != linux_crypto_policy_effective
+    or linux_crypto_pmod_install is changed
+  register: linux_crypto_policy_set
+
+- name: Note that crypto-policy changes require service restarts
+  ansible.builtin.debug:
+    msg: >-
+      System crypto-policy changed to {{ linux_crypto_policy_effective }}.
+      Restart all long-running services (or reboot) so they pick up the new
+      policy; see `update-crypto-policies --help`.
+  when: linux_crypto_policy_set is changed

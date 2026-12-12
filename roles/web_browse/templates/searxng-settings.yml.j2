@@ -1,0 +1,23 @@
+use_default_settings: true
+
+general:
+  instance_name: "Local SearXNG"
+
+search:
+  safe_search: 0
+  autocomplete: ""
+  formats:
+    - html
+    - json
+
+server:
+  secret_key: "{{ web_browse_searxng_secret_key }}"
+  base_url: "{{ 'https' if web_browse_httpd_enabled | bool else 'http' }}://{{ web_browse_httpd_server_name }}{{ web_browse_searxng_subpath }}/"
+  limiter: false
+  public_instance: false
+  image_proxy: false
+  method: "GET"
+
+outgoing:
+  request_timeout: {{ web_browse_searxng_request_timeout }}
+  max_request_timeout: {{ web_browse_searxng_max_request_timeout }}

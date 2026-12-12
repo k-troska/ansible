@@ -1,0 +1,212 @@
+---
+- name: Install anijell-mcp OS prerequisites on RedHat-family systems
+  ansible.builtin.dnf:
+    name: "{{ ['python3', 'python3-pip', 'python3-packaging'] + (['git'] if (anijell_mcp_install_method == 'git' or anijell_mcp_anijell_install_method == 'git') else []) }}"
+    state: present
+  when: ansible_facts['os_family'] == 'RedHat'
+
+- name: Install anijell-mcp OS prerequisites on Debian-family systems
+  ansible.builtin.apt:
+    name: "{{ ['python3', 'python3-venv', 'python3-pip', 'python3-packaging'] + (['git'] if (anijell_mcp_install_method == 'git' or anijell_mcp_anijell_install_method == 'git') else []) }}"
+    state: present
+    update_cache: true
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: Ensure anijell-mcp system group exists
+  ansible.builtin.group:
+    name: "{{ anijell_mcp_group }}"
+    system: true
+    state: present
+
+- name: Read system groups to resolve supplementary groups for anijell-mcp
+  ansible.builtin.getent:
+    database: group
+
+- name: Compute available supplementary groups for anijell-mcp user
+  ansible.builtin.set_fact:
+    anijell_mcp_effective_supplementary_groups: >-
+      {{
+        (([anijell_mcp_anijell_group] + (anijell_mcp_extra_groups | default([]))) | unique)
+        | select('in', ansible_facts['getent_group'].keys() | list)
+        | list
+      }}
+
+- name: Ensure anijell-mcp system user exists
+  ansible.builtin.user:
+    name: "{{ anijell_mcp_user }}"
+    group: "{{ anijell_mcp_group }}"
+    groups: "{{ anijell_mcp_effective_supplementary_groups }}"
+    append: true
+    system: true
+    shell: /sbin/nologin
+    home: "{{ anijell_mcp_data_dir }}"
+    create_home: false
+    state: present
+
+- name: Ensure base installation and source directories exist for anijell-mcp
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+  loop:
+    - "{{ anijell_mcp_install_dir }}"
+    - "{{ anijell_mcp_src_dir }}"
+    - "{{ anijell_mcp_src_dir }}/anijell"
+    - "{{ anijell_mcp_src_dir }}/anijell/src"
+    - "{{ anijell_mcp_src_dir }}/anijell-mcp"
+    - "{{ anijell_mcp_src_dir }}/anijell-mcp/src"
+
+- name: Ensure anijell-mcp configuration directory exists
+  ansible.builtin.file:
+    path: "{{ anijell_mcp_config_dir }}"
+    state: directory
+    owner: root
+    group: "{{ anijell_mcp_group }}"
+    mode: '0750'
+
+- name: Ensure anijell-mcp data directory exists
+  ansible.builtin.file:
+    path: "{{ anijell_mcp_data_dir }}"
+    state: directory
+    owner: "{{ anijell_mcp_user }}"
+    group: "{{ anijell_mcp_group }}"
+    mode: '0750'
+
+- name: Sync anijell core source files from local checkout
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: '0644'
+    directory_mode: '0755'
+  loop:
+    - src: "{{ anijell_mcp_anijell_local_src }}/pyproject.toml"
+      dest: "{{ anijell_mcp_src_dir }}/anijell/pyproject.toml"
+    - src: "{{ anijell_mcp_anijell_local_src }}/README.md"
+      dest: "{{ anijell_mcp_src_dir }}/anijell/README.md"
+    - src: "{{ anijell_mcp_anijell_local_src }}/src/anijell"
+      dest: "{{ anijell_mcp_src_dir }}/anijell/src/"
+  register: anijell_mcp_anijell_src_sync
+  when: anijell_mcp_anijell_install_method == 'local'
+
+- name: Clone anijell core repository
+  ansible.builtin.git:
+    repo: "{{ anijell_mcp_anijell_git_repo }}"
+    dest: "{{ anijell_mcp_src_dir }}/anijell"
+    version: "{{ anijell_mcp_anijell_git_version }}"
+  register: anijell_mcp_anijell_git_sync
+  when: anijell_mcp_anijell_install_method == 'git'
+
+- name: Sync anijell-mcp source files from local checkout
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: root
+    mode: '0644'
+    directory_mode: '0755'
+  loop:
+    - src: "{{ anijell_mcp_local_src }}/pyproject.toml"
+      dest: "{{ anijell_mcp_src_dir }}/anijell-mcp/pyproject.toml"
+    - src: "{{ anijell_mcp_local_src }}/README.md"
+      dest: "{{ anijell_mcp_src_dir }}/anijell-mcp/README.md"
+    - src: "{{ anijell_mcp_local_src }}/src/anijell_mcp"
+      dest: "{{ anijell_mcp_src_dir }}/anijell-mcp/src/"
+  register: anijell_mcp_src_sync
+  when: anijell_mcp_install_method == 'local'
+
+- name: Clone anijell-mcp repository
+  ansible.builtin.git:
+    repo: "{{ anijell_mcp_git_repo }}"
+    dest: "{{ anijell_mcp_src_dir }}/anijell-mcp"
+    version: "{{ anijell_mcp_git_version }}"
+  register: anijell_mcp_git_sync
+  when: anijell_mcp_install_method == 'git'
+
+- name: Create Python virtual environment for anijell-mcp
+  ansible.builtin.command:
+    cmd: "python3 -m venv {{ anijell_mcp_venv_dir }}"
+    creates: "{{ anijell_mcp_venv_dir }}/bin/python"
+
+- name: Check if anijell-mcp CLI is already installed in virtualenv
+  ansible.builtin.stat:
+    path: "{{ anijell_mcp_venv_dir }}/bin/anijell-mcp"
+  register: anijell_mcp_bin_stat
+
+- name: Check whether psycopg is installed when PostgreSQL is enabled
+  ansible.builtin.command: "{{ anijell_mcp_venv_dir }}/bin/python -c 'import psycopg'"
+  register: anijell_mcp_psycopg_check
+  changed_when: false
+  failed_when: false
+  when:
+    - anijell_mcp_use_postgres | bool
+    - anijell_mcp_bin_stat.stat.exists
+
+- name: Compute anijell and anijell-mcp package specifications
+  ansible.builtin.set_fact:
+    anijell_mcp_anijell_spec: >-
+      {{
+        (
+          (anijell_mcp_src_dir ~ '/anijell')
+          if anijell_mcp_anijell_install_method in ['local', 'git']
+          else anijell_mcp_anijell_pip_package
+        )
+        ~ ('[postgres]' if (anijell_mcp_use_postgres | bool) else '')
+      }}
+    anijell_mcp_package_spec: >-
+      {{
+        (
+          (anijell_mcp_src_dir ~ '/anijell-mcp')
+          if anijell_mcp_install_method in ['local', 'git']
+          else anijell_mcp_pip_package
+        )
+        ~ ('[postgres]' if (anijell_mcp_use_postgres | bool) else '')
+      }}
+
+- name: Install anijell core dependency into anijell-mcp virtualenv
+  ansible.builtin.pip:
+    name: "{{ anijell_mcp_anijell_spec }}"
+    virtualenv: "{{ anijell_mcp_venv_dir }}"
+    state: present
+  when: not anijell_mcp_bin_stat.stat.exists
+
+- name: Install anijell-mcp package into virtualenv
+  ansible.builtin.pip:
+    name: "{{ anijell_mcp_package_spec }}"
+    virtualenv: "{{ anijell_mcp_venv_dir }}"
+    state: present
+  when: not anijell_mcp_bin_stat.stat.exists
+
+- name: Reinstall anijell core dependency when source or PostgreSQL extra changed
+  ansible.builtin.pip:
+    name: "{{ anijell_mcp_anijell_spec }}"
+    virtualenv: "{{ anijell_mcp_venv_dir }}"
+    extra_args: "{{ '--force-reinstall' if (anijell_mcp_psycopg_check is defined and anijell_mcp_psycopg_check.rc is defined and anijell_mcp_psycopg_check.rc != 0) else '--no-deps --force-reinstall' }}"
+    state: present
+  notify: Restart anijell-mcp service
+  when:
+    - anijell_mcp_bin_stat.stat.exists
+    - (anijell_mcp_anijell_src_sync is defined and anijell_mcp_anijell_src_sync is changed) or
+      (anijell_mcp_anijell_git_sync is defined and anijell_mcp_anijell_git_sync is changed) or
+      (anijell_mcp_psycopg_check is defined and anijell_mcp_psycopg_check.rc is defined and anijell_mcp_psycopg_check.rc != 0)
+
+- name: Reinstall anijell-mcp package when source changed
+  ansible.builtin.pip:
+    name: "{{ anijell_mcp_package_spec }}"
+    virtualenv: "{{ anijell_mcp_venv_dir }}"
+    extra_args: "--no-deps --force-reinstall"
+    state: present
+  notify: Restart anijell-mcp service
+  when:
+    - anijell_mcp_bin_stat.stat.exists
+    - (anijell_mcp_src_sync is defined and anijell_mcp_src_sync is changed) or
+      (anijell_mcp_git_sync is defined and anijell_mcp_git_sync is changed)
+
+- name: Create system-wide symlink for anijell-mcp CLI
+  ansible.builtin.file:
+    src: "{{ anijell_mcp_venv_dir }}/bin/anijell-mcp"
+    dest: "{{ anijell_mcp_bin_symlink }}"
+    state: link

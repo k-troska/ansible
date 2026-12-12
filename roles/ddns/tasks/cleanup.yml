@@ -1,0 +1,34 @@
+---
+- name: Check installed DDNS timer units
+  ansible.builtin.stat:
+    path: "/etc/systemd/system/{{ item }}"
+  loop:
+    - ddns.timer
+    - ovh-ddns.timer
+  register: ddns_timer_files
+
+- name: Stop and disable installed DDNS timers
+  ansible.builtin.systemd:
+    name: "{{ item.item | basename }}"
+    state: stopped
+    enabled: false
+  loop: "{{ ddns_timer_files.results }}"
+  when: item.stat.exists
+
+- name: Remove DDNS and legacy OVH files
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/systemd/system/ddns.service
+    - /etc/systemd/system/ddns.timer
+    - /etc/systemd/system/ovh-ddns.service
+    - /etc/systemd/system/ovh-ddns.timer
+    - "{{ ddns_config_path }}"
+    - "{{ ddns_script_path }}"
+    - /etc/letsencrypt/ovh-ddns.ini
+    - /usr/local/bin/update-ovh-ddns.py
+  notify: Reload systemd daemon
+
+- name: Reload systemd after removing DDNS units
+  ansible.builtin.meta: flush_handlers

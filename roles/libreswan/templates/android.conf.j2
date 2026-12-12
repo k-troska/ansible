@@ -1,0 +1,21 @@
+conn android
+  left={{ libreswan_left_address }}
+  leftid=@{{ libreswan_endpoint }}
+  leftsubnet={{ libreswan_lan_ipv4_subnet }}
+  right=%any
+  rightid=@client
+  rightaddresspool={{ libreswan_client_ipv4_pool }}
+  modecfgdns=1.1.1.1,8.8.8.8
+
+  auto=add
+  authby=secret
+  type=tunnel
+  keyexchange=ikev2
+  dpddelay=30
+  retransmit-timeout=120
+
+  narrowing=yes
+  fragmentation=yes
+  encapsulation=yes
+  mobike=yes
+  rekey=no

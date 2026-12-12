@@ -1,0 +1,15 @@
+---
+- name: Deploy anijell configuration file
+  ansible.builtin.template:
+    src: config.yaml.j2
+    dest: "{{ anijell_config_file }}"
+    owner: root
+    group: "{{ anijell_group }}"
+    mode: '0640'
+  no_log: >-
+    {{
+      (anijell_use_postgres | default(false) | bool)
+      or ((anijell_effective_jellyfin_api_key | default('', true) | length) > 0)
+      or ((anijell_effective_transmission_password | default('', true) | length) > 0)
+    }}
+  notify: Restart anijell service

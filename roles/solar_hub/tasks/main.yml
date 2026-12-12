@@ -1,0 +1,40 @@
+---
+- name: Validate solar_hub role variables
+  ansible.builtin.assert:
+    that:
+      - solar_hub_install_method in ['local_build', 'git_build', 'image']
+      - solar_hub_enable_postgres in ['auto', 'true', 'false'] or (solar_hub_enable_postgres is boolean)
+      - solar_hub_service_state in ['started', 'stopped']
+    fail_msg: "Invalid solar_hub role configuration"
+
+- name: Require site-specific location (role defaults carry no personal data)
+  ansible.builtin.assert:
+    that:
+      - solar_hub_location is defined
+      - solar_hub_location.latitude is defined
+      - solar_hub_location.longitude is defined
+      - solar_hub_location.timezone is defined
+    fail_msg: >-
+      solar_hub_location is not set. Role defaults intentionally contain no site
+      data - define latitude, longitude and timezone in the inventory repo's
+      group_vars (e.g. inventory/group_vars/solar_hub.yml).
+    success_msg: "solar_hub_location set: {{ solar_hub_location.latitude }}, {{ solar_hub_location.longitude }} ({{ solar_hub_location.timezone }})"
+
+- name: Discover PostgreSQL integration for solar-hub
+  ansible.builtin.include_tasks: discover_postgres.yml
+
+- name: Install Podman and build solar-hub container image
+  ansible.builtin.include_tasks: install.yml
+
+- name: Configure solar-hub YAML settings
+  ansible.builtin.include_tasks: configure.yml
+
+- name: Register solar-hub bridge subnet in firewalld trusted zone
+  ansible.builtin.include_tasks: firewall.yml
+
+- name: Deploy solar-hub Podman Quadlet units
+  ansible.builtin.include_tasks: quadlet.yml
+
+- name: Configure Apache httpd reverse proxy for solar-hub
+  ansible.builtin.include_tasks: httpd.yml
+  when: solar_hub_httpd_enabled | bool

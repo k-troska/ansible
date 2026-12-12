@@ -1,0 +1,45 @@
+---
+- name: Determine whether PostgreSQL should be used for solar-hub
+  ansible.builtin.set_fact:
+    solar_hub_use_postgres: >-
+      {{
+        (solar_hub_enable_postgres | bool)
+        if (solar_hub_enable_postgres | string | lower) in ['true', 'false']
+        else (
+          ('postgresql' in groups)
+          and (groups['postgresql'] | length > 0)
+          and ((solar_hub_db_password | default('', true) | length) > 0)
+        )
+      }}
+
+- name: Resolve PostgreSQL host for solar-hub container
+  ansible.builtin.set_fact:
+    solar_hub_effective_pg_host: >-
+      {{
+        'host.containers.internal'
+        if (
+          solar_hub_pg_host == 'auto'
+          and ('postgresql' in groups)
+          and (inventory_hostname in groups['postgresql'])
+        )
+        else (
+          hostvars[groups['postgresql'][0]]['ansible_host'] | default(groups['postgresql'][0])
+          if (solar_hub_pg_host == 'auto' and ('postgresql' in groups) and (groups['postgresql'] | length > 0))
+          else solar_hub_pg_host
+        )
+      }}
+  when: solar_hub_use_postgres | bool
+
+- name: Provision PostgreSQL database for solar-hub
+  ansible.builtin.include_role:
+    name: postgresql
+    tasks_from: provision_db.yml
+  vars:
+    pg_db_name: "{{ solar_hub_db_name }}"
+    pg_db_user: "{{ solar_hub_db_user }}"
+    pg_db_password: "{{ solar_hub_db_password }}"
+  when:
+    - solar_hub_use_postgres | bool
+    - ('postgresql' in groups)
+    - (groups['postgresql'] | length > 0)
+    - (inventory_hostname in groups['postgresql'])

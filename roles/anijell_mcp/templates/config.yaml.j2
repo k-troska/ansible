@@ -1,0 +1,29 @@
+# Managed by Ansible (anijell_mcp role)
+transport:
+  type: "streamable-http"
+  host: {{ anijell_mcp_host | to_json }}
+  port: {{ anijell_mcp_port | int }}
+  path: {{ anijell_mcp_path | to_json }}
+  stateless_http: {{ (anijell_mcp_stateless_http | bool) | to_json }}
+  json_response: {{ (anijell_mcp_json_response | bool) | to_json }}
+
+anijell:
+  config: {{ anijell_mcp_anijell_config | to_json }}
+  api_url: {{ anijell_mcp_anijell_api_url | to_json }}
+
+security:
+  enable_dns_rebinding_protection: {{ (anijell_mcp_enable_dns_rebinding_protection | bool) | to_json }}
+  allowed_hosts:
+{% for host in anijell_mcp_allowed_hosts %}
+    - {{ host | to_json }}
+{% endfor %}
+  allowed_origins:
+{% for origin in anijell_mcp_allowed_origins %}
+    - {{ origin | to_json }}
+{% endfor %}
+
+log_level: {{ anijell_mcp_log_level | to_json }}
+
+dev:
+  enabled: {{ (anijell_mcp_dev_mode | bool) | to_json }}
+  max_rows: {{ anijell_mcp_dev_max_rows | int }}

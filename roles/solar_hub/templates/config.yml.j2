@@ -1,0 +1,43 @@
+# Managed by Ansible (solar_hub role)
+location:
+  latitude: {{ solar_hub_location.latitude }}
+  longitude: {{ solar_hub_location.longitude }}
+  timezone: "{{ solar_hub_location.timezone }}"
+
+pv_system:
+  capacity_kw: {{ solar_hub_pv_system.capacity_kw }}
+  surface_tilt: {{ solar_hub_pv_system.surface_tilt }}
+  surface_azimuth: {{ solar_hub_pv_system.surface_azimuth }}
+
+database:
+{% if solar_hub_use_postgres | bool %}
+  url: "postgresql://{{ solar_hub_db_user }}:{{ solar_hub_db_password }}@{{ solar_hub_effective_pg_host }}:{{ solar_hub_pg_port }}/{{ solar_hub_db_name }}"
+{% else %}
+  url: "sqlite:///{{ solar_hub_sqlite_path }}"
+{% endif %}
+
+sigen:
+  enabled: {{ solar_hub_sigen_enabled | bool | lower }}
+  host: "{{ solar_hub_sigen_host }}"
+  port: {{ solar_hub_sigen_port | int }}
+  plant_slave_id: {{ solar_hub_sigen_plant_slave_id | int }}
+  inverter_slave_id: {{ solar_hub_sigen_inverter_slave_id | int }}
+  timeout_ms: {{ solar_hub_sigen_timeout_ms | int }}
+  inter_frame_delay_ms: {{ solar_hub_sigen_inter_frame_delay_ms | int }}
+  cache_ttl_secs: {{ solar_hub_sigen_cache_ttl_secs | int }}
+  allow_writes: {{ solar_hub_sigen_allow_writes | bool | lower }}
+  allow_dangerous_writes: {{ solar_hub_sigen_allow_dangerous_writes | bool | lower }}
+
+server:
+  host: "0.0.0.0"
+  port: {{ solar_hub_port | int }}
+
+scheduler:
+  enabled: {{ solar_hub_scheduler_enabled | bool | lower }}
+  forecast_interval_secs: {{ solar_hub_scheduler_forecast_interval_secs | int }}
+  days_ahead: {{ solar_hub_scheduler_days_ahead | int }}
+  capture_daily_production: {{ solar_hub_scheduler_capture_daily_production | bool | lower }}
+  telemetry_snapshot_interval_secs: {{ solar_hub_scheduler_telemetry_snapshot_interval_secs | int }}
+
+logging:
+  level: "{{ solar_hub_log_level }}"

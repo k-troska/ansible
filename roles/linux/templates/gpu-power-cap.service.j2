@@ -1,0 +1,10 @@
+[Unit]
+Description=Set power cap on all PCI {{ linux_gpu_power_cap_pci_device_id }} devices at boot
+After=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'for dev in /sys/bus/pci/devices/*; do [ -f "$dev/device" ] && [ "$(cat "$dev/device")" = "{{ linux_gpu_power_cap_pci_device_id }}" ] || continue; for cap in "$dev"/hwmon/hwmon*/power1_cap; do [ -e "$cap" ] && printf "{{ linux_gpu_power_cap_microwatts }}\n" > "$cap"; done; done'
+
+[Install]
+WantedBy=multi-user.target

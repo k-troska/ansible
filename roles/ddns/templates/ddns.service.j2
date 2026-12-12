@@ -1,0 +1,14 @@
+[Unit]
+Description=Update {{ ddns_provider }} A and AAAA records for {{ ddns_domain }}
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart={{ ddns_script_path }}
+User=root
+Group=root
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict

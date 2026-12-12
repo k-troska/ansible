@@ -1,0 +1,41 @@
+---
+- name: Provision Jellyfin startup wizard, library, and Anijell API key
+  ansible.builtin.script:
+    cmd: >-
+      provision_jellyfin.py
+      --url {{ ('http://127.0.0.1:' ~ (jellyfin_port | string)) | quote }}
+      --admin-user {{ jellyfin_admin_user | quote }}
+      --app-name {{ jellyfin_anijell_app_name | quote }}
+      --libraries-json {{ (jellyfin_libraries | to_json) | quote }}
+      --anime-library-name {{ jellyfin_anime_library_name | quote }}
+      --anime-library-path {{ jellyfin_anime_library_path | quote }}
+  args:
+    executable: python3
+  environment:
+    JF_ADMIN_PASSWORD: "{{ jellyfin_admin_password }}"
+  register: jellyfin_provision_raw
+  changed_when: >-
+    jellyfin_provision_raw.rc == 0
+    and ((jellyfin_provision_raw.stdout_lines | default([]) | map('trim') | select('match', '^\{.*\}$') | list | last | default('{}') | from_json).changed | default(false) | bool)
+  no_log: true
+
+- name: Parse Jellyfin provisioning response
+  ansible.builtin.set_fact:
+    jellyfin_provision_data: >-
+      {{
+        jellyfin_provision_raw.stdout_lines
+        | default([])
+        | map('trim')
+        | select('match', '^\{.*\}$')
+        | list
+        | last
+        | default('{}')
+        | from_json
+      }}
+  no_log: true
+
+- name: Export Jellyfin provisioning facts for downstream roles
+  ansible.builtin.set_fact:
+    jellyfin_anijell_api_key: "{{ jellyfin_provision_data.anijell_api_key | default('') }}"
+    jellyfin_anime_library_id: "{{ jellyfin_provision_data.anime_library_id | default('') }}"
+  no_log: true

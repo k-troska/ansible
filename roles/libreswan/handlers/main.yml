@@ -1,0 +1,21 @@
+---
+- name: Restart libreswan
+  ansible.builtin.service:
+    name: "{{ libreswan_service_name }}"
+    state: restarted
+
+- name: Apply libreswan sysctl settings
+  ansible.builtin.command: sysctl --system
+  changed_when: false
+
+- name: Reload firewalld
+  ansible.builtin.command: firewall-cmd --reload
+  changed_when: false
+
+- name: Reload ufw
+  ansible.builtin.command: ufw reload
+  changed_when: false
+
+- name: Reload systemd daemon
+  ansible.builtin.systemd:
+    daemon_reload: true

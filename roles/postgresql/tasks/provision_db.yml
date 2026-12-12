@@ -1,0 +1,26 @@
+---
+- name: Validate PostgreSQL provisioning arguments
+  ansible.builtin.assert:
+    that:
+      - pg_db_name is defined and (pg_db_name | length > 0)
+      - pg_db_user is defined and (pg_db_user | length > 0)
+      - pg_db_password is defined and (pg_db_password | length > 0)
+    fail_msg: "pg_db_name, pg_db_user, and non-empty pg_db_password are required"
+  no_log: true
+
+- name: Provision PostgreSQL role and database
+  ansible.builtin.script:
+    cmd: >-
+      provision_pg_db.py
+      --db-name {{ pg_db_name | quote }}
+      --db-user {{ pg_db_user | quote }}
+      --port {{ postgresql_port | default(5432) | int }}
+  args:
+    executable: python3
+  environment:
+    PG_PROVISION_PASSWORD: "{{ pg_db_password }}"
+  register: pg_provision_raw
+  changed_when: >-
+    pg_provision_raw.rc == 0
+    and ((pg_provision_raw.stdout_lines | default([]) | map('trim') | select('match', '^\{.*\}$') | list | last | default('{}') | from_json).changed | default(false) | bool)
+  no_log: true

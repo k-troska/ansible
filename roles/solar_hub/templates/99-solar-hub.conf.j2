@@ -1,0 +1,46 @@
+# Managed by Ansible (solar_hub role)
+{% set log_dir = '${APACHE_LOG_DIR}' if ansible_facts['os_family'] == 'Debian' else '/var/log/httpd' %}
+{% if solar_hub_httpd_ssl_ready | bool %}
+<VirtualHost *:80>
+    ServerName {{ solar_hub_httpd_server_name }}
+
+    RewriteEngine On
+    RewriteCond %{HTTPS} off
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+</VirtualHost>
+
+<VirtualHost *:443>
+    ServerName {{ solar_hub_httpd_server_name }}
+
+    SSLEngine on
+    SSLCertificateFile {{ solar_hub_httpd_ssl_cert_path }}
+    SSLCertificateKeyFile {{ solar_hub_httpd_ssl_key_path }}
+
+    SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1
+    SSLCipherSuite HIGH:!aNULL:!MD5:!3DES
+
+    ProxyPreserveHost On
+    ProxyRequests Off
+    IncludeOptional {{ solar_hub_httpd_conf_dir }}/solar-hub.d/*.conf
+
+    ProxyPass / http://{{ solar_hub_bind_address }}:{{ solar_hub_port }}/
+    ProxyPassReverse / http://{{ solar_hub_bind_address }}:{{ solar_hub_port }}/
+
+    ErrorLog {{ log_dir }}/solar-hub-ssl-error.log
+    CustomLog {{ log_dir }}/solar-hub-ssl-access.log combined
+</VirtualHost>
+{% else %}
+<VirtualHost *:80>
+    ServerName {{ solar_hub_httpd_server_name }}
+
+    ProxyPreserveHost On
+    ProxyRequests Off
+    IncludeOptional {{ solar_hub_httpd_conf_dir }}/solar-hub.d/*.conf
+
+    ProxyPass / http://{{ solar_hub_bind_address }}:{{ solar_hub_port }}/
+    ProxyPassReverse / http://{{ solar_hub_bind_address }}:{{ solar_hub_port }}/
+
+    ErrorLog {{ log_dir }}/solar-hub-error.log
+    CustomLog {{ log_dir }}/solar-hub-access.log combined
+</VirtualHost>
+{% endif %}

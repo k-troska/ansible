@@ -1,0 +1,7 @@
+# Managed by Ansible (anijell_mcp role)
+# Included inside the {{ anijell_mcp_server_name }} VirtualHost
+<Location {{ anijell_mcp_path }}>
+    SetEnv no-gzip 1
+    ProxyPass http://{{ anijell_mcp_host }}:{{ anijell_mcp_port }}{{ anijell_mcp_path }} flushpackets=on keepalive=on timeout={{ anijell_mcp_httpd_proxy_timeout | int }}
+    ProxyPassReverse http://{{ anijell_mcp_host }}:{{ anijell_mcp_port }}{{ anijell_mcp_path }}
+</Location>

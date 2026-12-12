@@ -1,0 +1,24 @@
+[Unit]
+Description=Solar Hub MCP Server (Podman Quadlet)
+After=network-online.target solar-hub.service
+Wants=network-online.target
+
+[Container]
+Image={{ solar_hub_mcp_image }}
+ContainerName={{ solar_hub_mcp_container_name }}
+Network={{ solar_hub_mcp_network_name }}.network
+{% if solar_hub_mcp_auto_update | bool %}
+AutoUpdate=registry
+{% endif %}
+Environment=SOLAR_HUB_MCP_CONFIG=/config/config.yaml
+Environment=SOLAR_HUB_MCP_HOST=0.0.0.0
+Environment=SOLAR_HUB_MCP_PORT={{ solar_hub_mcp_port | int }}
+Volume={{ solar_hub_mcp_config_file }}:/config/config.yaml:ro,Z
+PublishPort={{ solar_hub_mcp_bind_address }}:{{ solar_hub_mcp_port | int }}:{{ solar_hub_mcp_port | int }}
+
+[Service]
+Restart=always
+TimeoutStartSec=90
+
+[Install]
+WantedBy=multi-user.target default.target

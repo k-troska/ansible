@@ -1,0 +1,68 @@
+---
+- name: Probe PCI devices for target GPU device ID
+  ansible.builtin.shell:
+    cmd: |
+      for dev in /sys/bus/pci/devices/*; do
+        [ -f "$dev/device" ] && [ "$(cat "$dev/device")" = "{{ linux_gpu_power_cap_pci_device_id }}" ] && exit 0
+      done
+      exit 1
+    executable: /bin/sh
+  register: linux_gpu_power_cap_detected
+  check_mode: false
+  changed_when: false
+  failed_when: false
+
+- name: Deploy and enable GPU power cap unit when target PCI GPU is detected
+  when: linux_gpu_power_cap_detected.rc == 0
+  block:
+    - name: Deploy GPU power cap systemd unit
+      ansible.builtin.template:
+        src: gpu-power-cap.service.j2
+        dest: "/etc/systemd/system/{{ linux_gpu_power_cap_service_name }}"
+        owner: root
+        group: root
+        mode: '0644'
+      register: linux_gpu_power_cap_unit
+
+    - name: Reload systemd daemon after GPU power cap unit change
+      ansible.builtin.systemd:
+        daemon_reload: true
+      when: linux_gpu_power_cap_unit is changed
+
+    - name: Enable GPU power cap systemd unit
+      ansible.builtin.systemd:
+        name: "{{ linux_gpu_power_cap_service_name }}"
+        enabled: true
+
+    - name: Apply GPU power cap immediately when unit changed
+      ansible.builtin.systemd:
+        name: "{{ linux_gpu_power_cap_service_name }}"
+        state: started
+      when: linux_gpu_power_cap_unit is changed
+
+- name: Remove GPU power cap unit when target PCI GPU is not detected
+  when: linux_gpu_power_cap_detected.rc != 0
+  block:
+    - name: Check if GPU power cap systemd unit exists
+      ansible.builtin.stat:
+        path: "/etc/systemd/system/{{ linux_gpu_power_cap_service_name }}"
+      register: linux_gpu_power_cap_unit_stat
+
+    - name: Disable and stop GPU power cap systemd unit
+      ansible.builtin.systemd:
+        name: "{{ linux_gpu_power_cap_service_name }}"
+        enabled: false
+        state: stopped
+      when: linux_gpu_power_cap_unit_stat.stat.exists
+
+    - name: Remove GPU power cap systemd unit file
+      ansible.builtin.file:
+        path: "/etc/systemd/system/{{ linux_gpu_power_cap_service_name }}"
+        state: absent
+      register: linux_gpu_power_cap_removed
+      when: linux_gpu_power_cap_unit_stat.stat.exists
+
+    - name: Reload systemd daemon after GPU power cap unit removal
+      ansible.builtin.systemd:
+        daemon_reload: true
+      when: linux_gpu_power_cap_removed is changed

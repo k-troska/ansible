@@ -1,0 +1,6 @@
+---
+# This repository intentionally relies only on ansible.builtin (ansible-core)
+# with no external Galaxy collections or roles required (see AGENTS.md §4).
+# Install with: ./.venv/bin/ansible-galaxy install -r requirements.yml
+collections: []
+roles: []

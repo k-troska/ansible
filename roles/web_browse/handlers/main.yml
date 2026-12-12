@@ -1,0 +1,27 @@
+---
+- name: Reload systemd daemon
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: Restart searxng service
+  ansible.builtin.systemd:
+    name: "{{ web_browse_searxng_service_name }}.service"
+    state: restarted
+  when: web_browse_service_state == 'started'
+
+- name: Restart crawl4ai service
+  ansible.builtin.systemd:
+    name: "{{ web_browse_crawl4ai_service_name }}.service"
+    state: restarted
+  when: web_browse_service_state == 'started'
+
+- name: Reload httpd
+  ansible.builtin.service:
+    name: "{{ 'apache2' if ansible_facts['os_family'] == 'Debian' else 'httpd' }}"
+    state: reloaded
+
+- name: Restart web-browse DNS probe timer
+  ansible.builtin.systemd:
+    name: web-browse-dns-probe.timer
+    state: restarted
+  when: web_browse_service_state == 'started'

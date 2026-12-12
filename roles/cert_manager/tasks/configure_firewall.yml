@@ -1,0 +1,151 @@
+---
+# =============================================================================
+# Firewalld Configuration (RedHat / Fedora / CentOS / Rocky / AlmaLinux)
+# =============================================================================
+- name: Check if firewall-cmd exists
+  ansible.builtin.stat:
+    path: /usr/bin/firewall-cmd
+  register: firewall_cmd_stat
+
+- name: Ensure firewalld service is started and enabled
+  ansible.builtin.service:
+    name: firewalld
+    state: started
+    enabled: true
+  when:
+    - ansible_facts['os_family'] == "RedHat"
+    - firewall_enable_service | default(true)
+    - firewall_cmd_stat.stat.exists
+
+- name: Check firewalld active state
+  ansible.builtin.command: firewall-cmd --state
+  register: firewalld_state
+  failed_when: false
+  changed_when: false
+  when: firewall_cmd_stat.stat.exists
+
+- name: Check permanent firewalld allowed services
+  ansible.builtin.command: "firewall-cmd --permanent --query-service={{ item }}"
+  loop: "{{ firewall_allowed_services }}"
+  register: firewalld_service_perm_check
+  failed_when: false
+  changed_when: false
+  when:
+    - firewall_cmd_stat.stat.exists
+    - firewalld_state.rc == 0
+
+- name: Add allowed services to permanent firewalld configuration
+  ansible.builtin.command: "firewall-cmd --permanent --add-service={{ item.item }}"
+  loop: "{{ firewalld_service_perm_check.results | default([]) }}"
+  when:
+    - firewall_cmd_stat.stat.exists
+    - firewalld_state.rc == 0
+    - item.rc is defined
+    - item.rc != 0
+  notify: Reload firewalld
+
+- name: Check runtime firewalld allowed services
+  ansible.builtin.command: "firewall-cmd --query-service={{ item }}"
+  loop: "{{ firewall_allowed_services }}"
+  register: firewalld_service_runtime_check
+  failed_when: false
+  changed_when: false
+  when:
+    - firewall_cmd_stat.stat.exists
+    - firewalld_state.rc == 0
+
+- name: Add allowed services to runtime firewalld configuration
+  ansible.builtin.command: "firewall-cmd --add-service={{ item.item }}"
+  loop: "{{ firewalld_service_runtime_check.results | default([]) }}"
+  when:
+    - firewall_cmd_stat.stat.exists
+    - firewalld_state.rc == 0
+    - item.rc is defined
+    - item.rc != 0
+  changed_when: true
+
+- name: Check permanent firewalld allowed ports
+  ansible.builtin.command: "firewall-cmd --permanent --query-port={{ item }}"
+  loop: "{{ firewall_allowed_ports | default([]) }}"
+  register: firewalld_port_perm_check
+  failed_when: false
+  changed_when: false
+  when:
+    - firewall_cmd_stat.stat.exists
+    - firewalld_state.rc == 0
+    - firewall_allowed_ports is defined
+    - firewall_allowed_ports | length > 0
+
+- name: Add allowed ports to permanent firewalld configuration
+  ansible.builtin.command: "firewall-cmd --permanent --add-port={{ item.item }}"
+  loop: "{{ firewalld_port_perm_check.results | default([]) }}"
+  when:
+    - firewall_cmd_stat.stat.exists
+    - firewalld_state.rc == 0
+    - item.rc is defined
+    - item.rc != 0
+  notify: Reload firewalld
+
+- name: Check runtime firewalld allowed ports
+  ansible.builtin.command: "firewall-cmd --query-port={{ item }}"
+  loop: "{{ firewall_allowed_ports | default([]) }}"
+  register: firewalld_port_runtime_check
+  failed_when: false
+  changed_when: false
+  when:
+    - firewall_cmd_stat.stat.exists
+    - firewalld_state.rc == 0
+    - firewall_allowed_ports is defined
+    - firewall_allowed_ports | length > 0
+
+- name: Add allowed ports to runtime firewalld configuration
+  ansible.builtin.command: "firewall-cmd --add-port={{ item.item }}"
+  loop: "{{ firewalld_port_runtime_check.results | default([]) }}"
+  when:
+    - firewall_cmd_stat.stat.exists
+    - firewalld_state.rc == 0
+    - item.rc is defined
+    - item.rc != 0
+  changed_when: true
+
+# =============================================================================
+# UFW Configuration (Debian / Ubuntu)
+# =============================================================================
+- name: Check if ufw is installed
+  ansible.builtin.stat:
+    path: /usr/sbin/ufw
+  register: ufw_stat
+  when: ansible_facts['os_family'] == "Debian"
+
+- name: Check ufw status
+  ansible.builtin.command: ufw status
+  register: ufw_status
+  failed_when: false
+  changed_when: false
+  when:
+    - ansible_facts['os_family'] == "Debian"
+    - ufw_stat.stat.exists
+
+- name: Allow services in ufw
+  ansible.builtin.command: "ufw allow {{ item }}"
+  loop: "{{ firewall_allowed_services }}"
+  register: ufw_service_allow_result
+  when:
+    - ansible_facts['os_family'] == "Debian"
+    - ufw_stat.stat.exists
+    - ufw_status.rc == 0
+    - "'Status: active' in ufw_status.stdout"
+  changed_when: "'Rule added' in ufw_service_allow_result.stdout or 'Rules updated' in ufw_service_allow_result.stdout"
+
+- name: Allow ports in ufw
+  ansible.builtin.command: "ufw allow {{ item }}"
+  loop: "{{ firewall_allowed_ports | default([]) }}"
+  register: ufw_port_allow_result
+  when:
+    - ansible_facts['os_family'] == "Debian"
+    - ufw_stat.stat.exists
+    - ufw_status.rc == 0
+    - "'Status: active' in ufw_status.stdout"
+    - firewall_allowed_ports is defined
+    - firewall_allowed_ports | length > 0
+  changed_when: "'Rule added' in ufw_port_allow_result.stdout or 'Rules updated' in ufw_port_allow_result.stdout"

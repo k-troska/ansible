@@ -1,0 +1,11 @@
+[Unit]
+Description=Check public IPv4 and IPv6 for {{ ddns_domain }}
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec={{ ddns_interval }}
+AccuracySec=1min
+Unit=ddns.service
+
+[Install]
+WantedBy=timers.target

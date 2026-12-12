@@ -1,0 +1,48 @@
+---
+- name: Compute systemd ReadWritePaths and ProtectHome settings
+  ansible.builtin.set_fact:
+    anijell_systemd_read_write_paths: >-
+      {{
+        (
+          [anijell_data_dir, anijell_effective_torrent_output_dir, anijell_effective_ingest_watch_dir]
+          + ((anijell_effective_acl_paths | default([])) | map('regex_replace', '^', '-') | list)
+          + (['-' ~ anijell_ingest_original_dir] if (anijell_ingest_original_dir is not none and (anijell_ingest_original_dir | string | length) > 0) else [])
+        ) | unique
+      }}
+    anijell_systemd_protect_home: >-
+      {{
+        (
+          (
+            [
+              anijell_data_dir,
+              anijell_effective_torrent_output_dir,
+              anijell_effective_ingest_watch_dir,
+              anijell_ingest_original_dir | default('', true)
+            ]
+            + (anijell_effective_acl_paths | default([]))
+          )
+          | select('match', '^/(home|root)(/|$)')
+          | list
+          | length
+        ) == 0
+      }}
+
+- name: Deploy anijell systemd service unit
+  ansible.builtin.template:
+    src: anijell.service.j2
+    dest: "/etc/systemd/system/{{ anijell_service_name }}.service"
+    owner: root
+    group: root
+    mode: '0644'
+  notify:
+    - Reload systemd daemon
+    - Restart anijell service
+
+- name: Flush handlers before managing anijell systemd service
+  ansible.builtin.meta: flush_handlers
+
+- name: Configure anijell systemd service state
+  ansible.builtin.systemd:
+    name: "{{ anijell_service_name }}.service"
+    enabled: "{{ anijell_service_enabled | bool }}"
+    state: "{{ anijell_service_state }}"

@@ -1,0 +1,27 @@
+#!/bin/sh
+# web-browse embedded-DNS health probe
+#
+# Long-lived container netns can occasionally lose the egress path to
+# netavark's embedded DNS ({{ web_browse_network_name }} gateway :53): raw
+# UDP queries time out while TCP still connects (stale gateway MAC in the
+# netns ARP cache). getaddrinfo then fails with EAI_AGAIN after ~5s and
+# Crawl4AI's egress broker reports an opaque "URL blocked (SSRF protection)".
+# Recreating the container (fresh netns) reliably clears it, so on probe
+# failure we restart the network service first, then both containers.
+set -u
+
+PROBE_HOST="{{ web_browse_dns_probe_host }}"
+
+probe() {
+    podman exec {{ web_browse_crawl4ai_container_name }} getent hosts "$PROBE_HOST" >/dev/null 2>&1
+}
+
+probe && exit 0
+sleep 5
+probe && exit 0
+
+logger -t web-browse-dns "DNS probe via {{ web_browse_crawl4ai_container_name }} failed twice; restarting {{ web_browse_network_name }} network and containers"
+systemctl restart \
+    "{{ web_browse_network_name }}-network.service" \
+    "{{ web_browse_searxng_service_name }}.service" \
+    "{{ web_browse_crawl4ai_service_name }}.service"

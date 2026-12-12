@@ -1,0 +1,7 @@
+[ilo]
+host = {{ ilo_config.host }}
+port = {{ ilo_config.port | default(443) }}
+username = {{ ilo_config.username | default('Administrator') }}
+password = {{ ilo_config.password | default('') }}
+verify_ssl = {{ 'True' if ilo_config.verify_ssl | default(false) else 'False' }}
+

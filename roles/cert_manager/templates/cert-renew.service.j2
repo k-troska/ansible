@@ -1,0 +1,10 @@
+[Unit]
+Description=Certbot renewal job for {{ item.name }} ({{ item.domain }})
+Documentation=https://eff-certbot.readthedocs.io/
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/certbot renew --cert-name {{ item.name }} --no-random-sleep-on-renew --post-hook "{{ item.post_hook }}"
+

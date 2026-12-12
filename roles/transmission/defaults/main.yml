@@ -1,0 +1,26 @@
+---
+transmission_user: "transmission"
+transmission_group: "transmission"
+transmission_image: "lscr.io/linuxserver/transmission:latest"
+transmission_container_name: "transmission"
+transmission_service_name: "transmission"
+transmission_timezone: "Europe/Warsaw"
+transmission_rpc_port: 9091
+transmission_rpc_bind_address: "127.0.0.1"
+transmission_peer_port: 51413
+transmission_rpc_user: "transmission"
+transmission_rpc_password: ""
+
+transmission_base_dir: "/var/lib/transmission"
+transmission_config_dir: "{{ transmission_base_dir }}/config"
+transmission_downloads_dir: "{{ transmission_base_dir }}/downloads"
+transmission_complete_dir: "{{ transmission_downloads_dir }}/complete"
+transmission_incomplete_dir: "{{ transmission_downloads_dir }}/incomplete"
+transmission_watch_dir: "{{ transmission_base_dir }}/watch"
+
+transmission_configure_firewall: true
+transmission_httpd_enabled: true
+transmission_httpd_server_name: "transmission.local.example.com"
+transmission_httpd_conf_dir: "{{ '/etc/apache2/sites-available' if ansible_facts['os_family'] == 'Debian' else '/etc/httpd/conf.d' }}"
+transmission_httpd_ssl_cert_path: "/etc/letsencrypt/live/transmission/fullchain.pem"
+transmission_httpd_ssl_key_path: "/etc/letsencrypt/live/transmission/privkey.pem"

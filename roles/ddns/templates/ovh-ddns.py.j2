@@ -1,0 +1,165 @@
+#!/usr/bin/env python3
+"""Update existing OVH DNS A and AAAA records to this host's public addresses."""
+
+import configparser
+import hashlib
+import ipaddress
+import json
+import sys
+from urllib.parse import quote
+
+import requests
+
+CONFIG_PATH = "{{ ddns_config_path }}"
+ENDPOINTS = {
+    "ovh-eu": "https://eu.api.ovh.com/1.0",
+    "ovh-us": "https://api.us.ovhcloud.com/1.0",
+    "ovh-ca": "https://ca.api.ovh.com/1.0",
+    "ovh-asia": "https://asia.api.ovh.com/1.0",
+}
+TIMEOUT = 20
+
+
+class OvhApi:
+    def __init__(self, endpoint, application_key, application_secret, consumer_key):
+        try:
+            self.base_url = ENDPOINTS[endpoint]
+        except KeyError as error:
+            raise ValueError(f"Unsupported OVH endpoint: {endpoint}") from error
+        self.application_key = application_key
+        self.application_secret = application_secret
+        self.consumer_key = consumer_key
+        self.session = requests.Session()
+        self.session.headers.update({
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            "X-Ovh-Application": application_key,
+        })
+        response = self.session.get(f"{self.base_url}/auth/time", timeout=TIMEOUT)
+        response.raise_for_status()
+        self.timestamp = str(int(response.json()))
+
+    def request(self, method, path, params=None, payload=None):
+        url = f"{self.base_url}{path}"
+        body = json.dumps(payload, separators=(",", ":")) if payload is not None else ""
+        request = requests.Request(
+            method,
+            url,
+            params=params,
+            data=body if payload is not None else None,
+        )
+        prepared = self.session.prepare_request(request)
+        signature_data = "+".join((
+            self.application_secret,
+            self.consumer_key,
+            method,
+            prepared.url,
+            body,
+            self.timestamp,
+        ))
+        signature = "$1$" + hashlib.sha1(signature_data.encode("utf-8")).hexdigest()
+        prepared.headers.update({
+            "X-Ovh-Consumer": self.consumer_key,
+            "X-Ovh-Timestamp": self.timestamp,
+            "X-Ovh-Signature": signature,
+        })
+        response = self.session.send(prepared, timeout=TIMEOUT)
+        if not response.ok:
+            raise RuntimeError(f"OVH API {method} {path} returned HTTP {response.status_code}")
+        if response.content:
+            return response.json()
+        return None
+
+
+def update_record(api, zone_path, domain, subdomain, record_type, lookup_url, ip_version):
+    response = requests.get(lookup_url, timeout=TIMEOUT)
+    response.raise_for_status()
+    address = ipaddress.ip_address(response.text.strip())
+    if address.version != ip_version or not address.is_global:
+        raise ValueError(f"{record_type} lookup did not return a global IPv{ip_version} address")
+    target = str(address)
+
+    record_ids = api.request(
+        "GET",
+        f"{zone_path}/record",
+        params={"fieldType": record_type, "subDomain": subdomain},
+    )
+    if not isinstance(record_ids, list) or len(record_ids) != 1:
+        count = len(record_ids) if isinstance(record_ids, list) else "invalid response"
+        raise RuntimeError(f"Expected one existing {record_type} record for {domain}; found {count}")
+
+    record_path = f"{zone_path}/record/{quote(str(record_ids[0]), safe='')}"
+    record = api.request("GET", record_path)
+    if not isinstance(record, dict) or "target" not in record:
+        raise RuntimeError(f"OVH returned an invalid {record_type} record for {domain}")
+    if record.get("target") == target:
+        print(f"{domain} {record_type} record is already current ({target})")
+        return False
+
+    api.request("PUT", record_path, payload={"target": target})
+    print(f"Updated {domain} {record_type} record to {target}")
+    return True
+
+
+def main():
+    config = configparser.ConfigParser(interpolation=None)
+    if not config.read(CONFIG_PATH) or "ovh" not in config:
+        raise RuntimeError(f"Could not read updater configuration at {CONFIG_PATH}")
+    settings = config["ovh"]
+
+    zone = settings["zone"].strip().rstrip(".").lower()
+    domain = settings["domain"].strip().rstrip(".").lower()
+    if not zone or not domain:
+        raise ValueError("OVH DNS zone and domain must be configured")
+    if domain == zone:
+        subdomain = ""
+    elif domain.endswith(f".{zone}"):
+        subdomain = domain[: -(len(zone) + 1)]
+    else:
+        raise ValueError("Configured domain must be the zone apex or a subdomain of the zone")
+
+    targets = []
+    if settings.getboolean("update_ipv4", fallback=True):
+        targets.append(("A", "ipv4_lookup_url", 4))
+    if settings.getboolean("update_ipv6", fallback=True):
+        targets.append(("AAAA", "ipv6_lookup_url", 6))
+    if not targets:
+        raise ValueError("At least one of update_ipv4 or update_ipv6 must be enabled")
+
+    api = OvhApi(
+        settings["endpoint"],
+        settings["application_key"],
+        settings["application_secret"],
+        settings["consumer_key"],
+    )
+    zone_path = f"/domain/zone/{quote(zone, safe='.-')}"
+    failures = []
+    changed = False
+    for record_type, setting, ip_version in targets:
+        try:
+            changed |= update_record(
+                api,
+                zone_path,
+                domain,
+                subdomain,
+                record_type,
+                settings[setting],
+                ip_version,
+            )
+        except (requests.RequestException, ValueError, RuntimeError, KeyError) as error:
+            failures.append(f"{record_type}: {error}")
+            print(f"{domain} {record_type} update failed: {error}", file=sys.stderr)
+
+    if changed:
+        api.request("POST", f"{zone_path}/refresh")
+        print(f"Refreshed OVH DNS zone {zone}")
+    if failures:
+        raise RuntimeError("; ".join(failures))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (requests.RequestException, ValueError, RuntimeError, KeyError) as error:
+        print(f"OVH DDNS update failed: {error}", file=sys.stderr)
+        sys.exit(1)

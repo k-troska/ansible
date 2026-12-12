@@ -1,0 +1,10 @@
+---
+- name: Deploy OVH DNS credentials file
+  ansible.builtin.template:
+    src: ovh.ini.j2
+    dest: "{{ certbot_ovh_ini_path }}"
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+

@@ -1,0 +1,38 @@
+[Unit]
+Description=Anijell 24/7 Anime Automation Daemon & API
+After=network-online.target
+Wants=network-online.target
+{% for mount_path in anijell_effective_acl_paths | default([]) %}
+RequiresMountsFor={{ ('"' ~ mount_path ~ '"') if (' ' in mount_path) else mount_path }}
+{% endfor %}
+
+[Service]
+Type=simple
+User={{ anijell_user }}
+Group={{ anijell_group }}
+{% if anijell_effective_supplementary_groups | default([]) | length > 0 %}
+SupplementaryGroups={{ anijell_effective_supplementary_groups | join(' ') }}
+{% endif %}
+UMask=0022
+Environment=HOME={{ anijell_data_dir }}
+Environment=XDG_CACHE_HOME={{ anijell_data_dir }}/.cache
+Environment=PYTHONUNBUFFERED=1
+WorkingDirectory={{ anijell_data_dir }}
+ExecStart={{ anijell_venv_dir }}/bin/anijell --config {{ anijell_config_file }} serve{% if anijell_daemon_api_only | bool %} --api-only{% endif %}
+
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+{% if anijell_systemd_protect_home | bool %}
+ProtectHome=true
+{% endif %}
+{% for rw_path in anijell_systemd_read_write_paths %}
+ReadWritePaths={{ ('"' ~ rw_path ~ '"') if (' ' in rw_path) else rw_path }}
+{% endfor %}
+
+[Install]
+WantedBy=multi-user.target

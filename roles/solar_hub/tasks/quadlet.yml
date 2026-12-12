@@ -1,0 +1,39 @@
+---
+- name: Ensure Podman Quadlet systemd directory exists
+  ansible.builtin.file:
+    path: /etc/containers/systemd
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Deploy solar-hub Podman network Quadlet
+  ansible.builtin.template:
+    src: solar-hub.network.j2
+    dest: "/etc/containers/systemd/{{ solar_hub_network_name }}.network"
+    owner: root
+    group: root
+    mode: '0644'
+  notify:
+    - Reload systemd daemon
+    - Restart solar-hub service
+
+- name: Deploy solar-hub Podman container Quadlet
+  ansible.builtin.template:
+    src: solar-hub.container.j2
+    dest: "/etc/containers/systemd/{{ solar_hub_service_name }}.container"
+    owner: root
+    group: root
+    mode: '0644'
+  notify:
+    - Reload systemd daemon
+    - Restart solar-hub service
+
+- name: Flush handlers before starting solar-hub service
+  ansible.builtin.meta: flush_handlers
+
+- name: Ensure solar-hub Quadlet service is enabled and started
+  ansible.builtin.systemd:
+    name: "{{ solar_hub_service_name }}.service"
+    enabled: "{{ solar_hub_service_enabled | bool }}"
+    state: "{{ solar_hub_service_state }}"

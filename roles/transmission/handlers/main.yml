@@ -1,0 +1,19 @@
+---
+- name: Reload systemd daemon
+  ansible.builtin.systemd:
+    daemon_reload: true
+
+- name: Restart transmission service
+  ansible.builtin.systemd:
+    name: "{{ transmission_service_name }}.service"
+    state: restarted
+
+- name: Reload httpd
+  ansible.builtin.service:
+    name: "{{ 'apache2' if ansible_facts['os_family'] == 'Debian' else 'httpd' }}"
+    state: reloaded
+
+- name: Reload firewalld
+  ansible.builtin.command: firewall-cmd --reload
+  changed_when: false
+  ignore_errors: true

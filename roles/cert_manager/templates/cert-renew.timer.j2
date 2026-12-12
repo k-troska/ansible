@@ -1,0 +1,13 @@
+[Unit]
+Description=Renewal timer for {{ item.name }} ({{ item.domain }})
+Documentation=https://eff-certbot.readthedocs.io/
+PartOf=cert-renew-{{ item.name }}.service
+
+[Timer]
+OnCalendar={{ item.timer_calendar | default('*-*-* 03:00:00') }}
+RandomizedDelaySec=1800
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+

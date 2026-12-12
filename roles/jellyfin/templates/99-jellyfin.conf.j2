@@ -1,0 +1,51 @@
+# Managed by Ansible (jellyfin role)
+{% set log_dir = '${APACHE_LOG_DIR}' if ansible_facts['os_family'] == 'Debian' else '/var/log/httpd' %}
+{% if jellyfin_httpd_ssl_ready | bool %}
+<VirtualHost *:80>
+    ServerName {{ jellyfin_domain }}
+
+    RewriteEngine On
+    RewriteCond %{HTTPS} off
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+</VirtualHost>
+
+<VirtualHost *:443>
+    ServerName {{ jellyfin_domain }}
+    DocumentRoot /usr/share/jellyfin-web
+
+    SSLEngine on
+    SSLCertificateFile {{ jellyfin_httpd_ssl_cert_path }}
+    SSLCertificateKeyFile {{ jellyfin_httpd_ssl_key_path }}
+
+    # Security protocols & ciphers
+    SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1
+    SSLCipherSuite HIGH:!aNULL:!MD5:!3DES
+
+    ProxyPreserveHost On
+    ProxyPass "/.well-known/" "!"
+    ProxyPass "/socket" "ws://127.0.0.1:{{ jellyfin_port }}/socket"
+    ProxyPassReverse "/socket" "ws://127.0.0.1:{{ jellyfin_port }}/socket"
+
+    ProxyPass / http://127.0.0.1:{{ jellyfin_port }}/
+    ProxyPassReverse / http://127.0.0.1:{{ jellyfin_port }}/
+
+    ErrorLog {{ log_dir }}/jellyfin-ssl-error.log
+    CustomLog {{ log_dir }}/jellyfin-ssl-access.log combined
+</VirtualHost>
+{% else %}
+<VirtualHost *:80>
+    ServerName {{ jellyfin_domain }}
+    DocumentRoot /usr/share/jellyfin-web
+
+    ProxyPreserveHost On
+    ProxyPass "/.well-known/" "!"
+    ProxyPass "/socket" "ws://127.0.0.1:{{ jellyfin_port }}/socket"
+    ProxyPassReverse "/socket" "ws://127.0.0.1:{{ jellyfin_port }}/socket"
+
+    ProxyPass / http://127.0.0.1:{{ jellyfin_port }}/
+    ProxyPassReverse / http://127.0.0.1:{{ jellyfin_port }}/
+
+    ErrorLog {{ log_dir }}/jellyfin-error.log
+    CustomLog {{ log_dir }}/jellyfin-access.log combined
+</VirtualHost>
+{% endif %}

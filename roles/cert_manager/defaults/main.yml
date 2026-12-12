@@ -1,0 +1,22 @@
+---
+certbot_config_dir: "/etc/letsencrypt"
+certbot_ovh_ini_path: "/etc/letsencrypt/ovh.ini"
+ilo_deployer_script_path: "/usr/local/bin/deploy-ilo.py"
+ilo_deployer_config_path: "/etc/letsencrypt/ilo.conf"
+httpd_conf_dir: "/etc/httpd/conf.d"
+configure_httpd_ssl: true
+
+# Apache vhost names (cert_manager deploys 99-server/99-nextcloud/99-jellyfin when certs exist)
+cert_manager_server_name: "server.local.example.com"
+cert_manager_nextcloud_name: "nextcloud.example.com"
+cert_manager_jellyfin_name: "jellyfin.example.com"
+cert_manager_jellyfin_proxy_host: "127.0.0.1"
+cert_manager_jellyfin_proxy_port: 8096
+
+# Firewall configuration
+configure_firewall: true
+firewall_enable_service: true
+firewall_allowed_services:
+  - https
+  - http
+firewall_allowed_ports: []
