@@ -35,11 +35,17 @@ This document records architectural conventions, environment constraints, and cr
   ```
 
 ### Ansible Sandbox / Environment Isolation
-- `ansible.cfg` must maintain explicit local directory overrides (`local_tmp = /tmp/ansible-local-tmp`, `remote_tmp = /tmp/ansible-remote-tmp`, and `home = /tmp/ansible-home`) to prevent Ansible from attempting to write to read-only `~/.ansible` or non-writable home directories.
+- `ansible.cfg` (in **both** this repo and `../ansible-inventory/ansible.cfg`) must keep `local_tmp = /tmp/ansible-local-tmp` and `home = /tmp/ansible-home` for controller sandbox isolation, while using **`remote_tmp = ~/.ansible/tmp`** on target hosts.
+- Never set `remote_tmp` to a shared `/tmp/...` path: it is created `0700` by the SSH user and breaks `become_user` tasks (e.g. `ai` in `llama_swap` / `comfyui`) with `PermissionError` when `AnsibleModule._set_cwd()` falls back to `tmpdir`.
 
 ### Use the Project Ansible Virtual Environment
 - Run Ansible syntax checks and other validation with the project virtual environment, for example `./.venv/bin/ansible-playbook site.yml --syntax-check`.
 - If `.venv` has not been created yet, run `./setup-local.sh` first. Do not use a system-installed Ansible executable for testing; its version or collections may differ from the project environment.
+
+### Task & Package Portability Gotchas
+- **`dnf5` (Fedora 45+):** Never pass `--available` and `--installed` together to `dnf list` (`dnf5` rejects the combination with `RC=2`). Either install directly via `ansible.builtin.dnf` or query `rpm -q` and `dnf -q list --available` separately.
+- **Multi-line inline scripts in `ansible.builtin.command`:** Never use a folded scalar (`cmd: >-`) for inline Python/scripts; YAML folds single newlines into spaces and causes `IndentationError`. Use `argv:` with a literal block scalar (`|`) instead.
+- **`podman image exists` error handling:** Never use `failed_when: false` on `podman image exists` checks — it masks module/`become_user` crashes that lack `rc`. Always guard with `failed_when: (<var>.rc is not defined) or (<var>.rc not in [0, 1])`.
 
 ---
 
@@ -64,6 +70,10 @@ This document records architectural conventions, environment constraints, and cr
 ### Certbot Certificate Naming
 - Certbot names certificate directories after `--cert-name <name>`.
 - Therefore, paths in `/etc/letsencrypt/live/` are keyed by `<name>`, e.g., `/etc/letsencrypt/live/nextcloud/fullchain.pem` and `/etc/letsencrypt/live/ilo/privkey.pem`. Ensure hooks and templates point to `/etc/letsencrypt/live/<name>/`, not `<domain>/` when `--cert-name` is used.
+
+### Supermicro BMC TLS Deployment (No DCMS License)
+- On Supermicro H12/X12 BMCs without a paid DCMS license, standard Redfish `CertificateService.ReplaceCertificate` returns `403 SMC.1.0.OemLicenseNotPassed`.
+- Use the license-free Supermicro OEM Redfish endpoint `POST /redfish/v1/UpdateService/Oem/Supermicro/SSLCert/Actions/SmcSSLCert.Upload` (`multipart/form-data` with `cert_file` and `key_file`, authenticated via Redfish `X-Auth-Token` session), followed by `POST /redfish/v1/Managers/1/Actions/Manager.Reset` to activate the certificate.
 
 ---
 
