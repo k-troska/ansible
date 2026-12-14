@@ -1,54 +1,7 @@
 ---
-# Make firewalld trust the web_browse bridge subnet.
-#
-# netavark auto-adds podman network subnets to firewalld's trusted zone when a
-# network is created — but only if firewalld is already running at that moment.
-# The web-browse network predates firewalld on this host, so its subnet was
-# never registered. A later `firewall-cmd --reload` (full nftables flush +
-# rebuild) then clobbers the bridge's stateful egress, wedging DNS inside
-# long-lived container netns (first-packet UDP lost, TCP retransmits survive).
-#
-# Adding the subnet to the trusted zone — permanent + runtime — puts it into
-# firewalld's stable rule set, so future reloads re-add it instead of clobbering
-# it. No cross-role handler needed: the runtime add applies immediately and the
-# permanent add survives reloads and reboots.
-- name: Check firewall-cmd exists (web_browse firewalld trust)
-  ansible.builtin.stat:
-    path: /usr/bin/firewall-cmd
-  register: web_browse_firewall_cmd_stat
-
-- name: Check firewalld active state (web_browse firewalld trust)
-  ansible.builtin.command: firewall-cmd --state
-  register: web_browse_firewalld_state
-  failed_when: false
-  changed_when: false
-  when: web_browse_firewall_cmd_stat.stat.exists
-
-- name: Query permanent trusted-zone source for web_browse subnet
-  ansible.builtin.command: "firewall-cmd --permanent --zone=trusted --query-source={{ web_browse_network_subnet }}"
-  register: web_browse_trusted_src_perm
-  failed_when: false
-  changed_when: false
-  when: web_browse_firewalld_state.rc == 0
-
-- name: Add web_browse subnet to permanent firewalld trusted zone
-  ansible.builtin.command: "firewall-cmd --permanent --zone=trusted --add-source={{ web_browse_network_subnet }}"
-  when:
-    - web_browse_firewalld_state.rc == 0
-    - web_browse_trusted_src_perm.rc is defined
-    - web_browse_trusted_src_perm.rc != 0
-
-- name: Query runtime trusted-zone source for web_browse subnet
-  ansible.builtin.command: "firewall-cmd --zone=trusted --query-source={{ web_browse_network_subnet }}"
-  register: web_browse_trusted_src_rt
-  failed_when: false
-  changed_when: false
-  when: web_browse_firewalld_state.rc == 0
-
-- name: Add web_browse subnet to runtime firewalld trusted zone
-  ansible.builtin.command: "firewall-cmd --zone=trusted --add-source={{ web_browse_network_subnet }}"
-  changed_when: true
-  when:
-    - web_browse_firewalld_state.rc == 0
-    - web_browse_trusted_src_rt.rc is defined
-    - web_browse_trusted_src_rt.rc != 0
+- name: Register web_browse Podman bridge subnet in firewalld trusted zone
+  ansible.builtin.include_role:
+    name: firewall
+    tasks_from: trust_podman_subnet.yml
+  vars:
+    firewall_trusted_subnet: "{{ web_browse_network_subnet }}"

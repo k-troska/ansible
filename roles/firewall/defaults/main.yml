@@ -1,0 +1,7 @@
+---
+firewall_enabled: true
+firewall_enable_service: true
+firewall_allowed_services:
+  - https
+  - http
+firewall_allowed_ports: []

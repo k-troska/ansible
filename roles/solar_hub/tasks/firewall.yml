@@ -1,60 +1,7 @@
 ---
-# Make firewalld trust the solar_hub bridge subnet permanently and at runtime,
-# and ensure netavark-firewalld-reload.service is enabled so future
-# `firewall-cmd --reload` calls restore netavark rules for all Podman networks.
-- name: Check firewall-cmd exists (solar_hub firewalld trust)
-  ansible.builtin.stat:
-    path: /usr/bin/firewall-cmd
-  register: solar_hub_firewall_cmd_stat
-
-- name: Check firewalld active state (solar_hub firewalld trust)
-  ansible.builtin.command: firewall-cmd --state
-  register: solar_hub_firewalld_state
-  failed_when: false
-  changed_when: false
-  when: solar_hub_firewall_cmd_stat.stat.exists
-
-- name: Query permanent trusted-zone source for solar_hub subnet
-  ansible.builtin.command: "firewall-cmd --permanent --zone=trusted --query-source={{ solar_hub_network_subnet }}"
-  register: solar_hub_trusted_src_perm
-  failed_when: false
-  changed_when: false
-  when: (solar_hub_firewalld_state.rc | default(1)) == 0
-
-- name: Add solar_hub subnet to permanent firewalld trusted zone
-  ansible.builtin.command: "firewall-cmd --permanent --zone=trusted --add-source={{ solar_hub_network_subnet }}"
-  changed_when: true
-  when:
-    - (solar_hub_firewalld_state.rc | default(1)) == 0
-    - solar_hub_trusted_src_perm.rc is defined
-    - solar_hub_trusted_src_perm.rc != 0
-
-- name: Query runtime trusted-zone source for solar_hub subnet
-  ansible.builtin.command: "firewall-cmd --zone=trusted --query-source={{ solar_hub_network_subnet }}"
-  register: solar_hub_trusted_src_rt
-  failed_when: false
-  changed_when: false
-  when: (solar_hub_firewalld_state.rc | default(1)) == 0
-
-- name: Add solar_hub subnet to runtime firewalld trusted zone
-  ansible.builtin.command: "firewall-cmd --zone=trusted --add-source={{ solar_hub_network_subnet }}"
-  changed_when: true
-  when:
-    - (solar_hub_firewalld_state.rc | default(1)) == 0
-    - solar_hub_trusted_src_rt.rc is defined
-    - solar_hub_trusted_src_rt.rc != 0
-
-- name: Check if netavark-firewalld-reload.service exists
-  ansible.builtin.stat:
-    path: /usr/lib/systemd/system/netavark-firewalld-reload.service
-  register: solar_hub_netavark_fw_reload_unit
-  when: (solar_hub_firewalld_state.rc | default(1)) == 0
-
-- name: Enable and start netavark-firewalld-reload.service
-  ansible.builtin.systemd:
-    name: netavark-firewalld-reload.service
-    enabled: true
-    state: started
-  when:
-    - (solar_hub_firewalld_state.rc | default(1)) == 0
-    - solar_hub_netavark_fw_reload_unit.stat.exists | default(false)
+- name: Register solar_hub Podman bridge subnet in firewalld trusted zone
+  ansible.builtin.include_role:
+    name: firewall
+    tasks_from: trust_podman_subnet.yml
+  vars:
+    firewall_trusted_subnet: "{{ solar_hub_network_subnet }}"

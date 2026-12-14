@@ -1,0 +1,89 @@
+---
+- name: Validate firewall allow_ports inputs
+  ansible.builtin.assert:
+    that:
+      - firewall_ports is defined
+      - firewall_ports is iterable
+    fail_msg: "firewall/allow_ports.yml requires firewall_ports as a list (e.g. ['9931/tcp'])."
+
+- name: Allow ports in firewalld (permanent and runtime) on RedHat-family systems
+  when:
+    - ansible_facts['os_family'] == "RedHat"
+    - (firewall_ports | length) > 0
+  block:
+    - name: Check if firewall-cmd exists
+      ansible.builtin.stat:
+        path: /usr/bin/firewall-cmd
+      register: _fw_ports_cmd_stat
+
+    - name: Check firewalld active state
+      ansible.builtin.command: firewall-cmd --state
+      register: _fw_ports_state
+      check_mode: false
+      failed_when: false
+      changed_when: false
+      when: _fw_ports_cmd_stat.stat.exists | default(false)
+
+    - name: Query permanent firewalld ports
+      ansible.builtin.command: "firewall-cmd --permanent --query-port={{ item }}"
+      loop: "{{ firewall_ports }}"
+      register: _fw_ports_perm_check
+      check_mode: false
+      failed_when: false
+      changed_when: false
+      when: (_fw_ports_state.rc | default(1)) == 0
+
+    - name: Add missing ports to permanent firewalld configuration
+      ansible.builtin.command: "firewall-cmd --permanent --add-port={{ item.item }}"
+      loop: "{{ _fw_ports_perm_check.results | default([]) }}"
+      changed_when: true
+      when:
+        - (_fw_ports_state.rc | default(1)) == 0
+        - item.rc is defined
+        - item.rc != 0
+
+    - name: Query runtime firewalld ports
+      ansible.builtin.command: "firewall-cmd --query-port={{ item }}"
+      loop: "{{ firewall_ports }}"
+      register: _fw_ports_rt_check
+      check_mode: false
+      failed_when: false
+      changed_when: false
+      when: (_fw_ports_state.rc | default(1)) == 0
+
+    - name: Add missing ports to runtime firewalld configuration
+      ansible.builtin.command: "firewall-cmd --add-port={{ item.item }}"
+      loop: "{{ _fw_ports_rt_check.results | default([]) }}"
+      changed_when: true
+      when:
+        - (_fw_ports_state.rc | default(1)) == 0
+        - item.rc is defined
+        - item.rc != 0
+
+- name: Allow ports in ufw on Debian-family systems
+  when:
+    - ansible_facts['os_family'] == "Debian"
+    - (firewall_ports | length) > 0
+  block:
+    - name: Check if ufw is installed
+      ansible.builtin.stat:
+        path: /usr/sbin/ufw
+      register: _fw_ports_ufw_stat
+
+    - name: Check ufw status
+      ansible.builtin.command: ufw status
+      register: _fw_ports_ufw_status
+      check_mode: false
+      failed_when: false
+      changed_when: false
+      when: _fw_ports_ufw_stat.stat.exists | default(false)
+
+    - name: Allow ports in ufw
+      ansible.builtin.command: "ufw allow {{ item }}"
+      loop: "{{ firewall_ports }}"
+      register: _fw_ports_ufw_allow
+      changed_when: "'Rule added' in (_fw_ports_ufw_allow.stdout | default('')) or 'Rules updated' in (_fw_ports_ufw_allow.stdout | default(''))"
+      when:
+        - _fw_ports_ufw_stat.stat.exists | default(false)
+        - (_fw_ports_ufw_status.rc | default(1)) == 0
+        - "'Status: active' in (_fw_ports_ufw_status.stdout | default(''))"

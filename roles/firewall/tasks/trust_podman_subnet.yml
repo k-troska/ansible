@@ -1,0 +1,70 @@
+---
+- name: Validate firewall trust_podman_subnet inputs
+  ansible.builtin.assert:
+    that:
+      - firewall_trusted_subnet is defined
+      - (firewall_trusted_subnet | length) > 0
+    fail_msg: "firewall/trust_podman_subnet.yml requires firewall_trusted_subnet (e.g. '10.89.0.0/24')."
+
+- name: Trust Podman bridge subnet in firewalld on RedHat-family systems
+  when: ansible_facts['os_family'] == "RedHat"
+  block:
+    - name: Check if firewall-cmd exists
+      ansible.builtin.stat:
+        path: /usr/bin/firewall-cmd
+      register: _fw_subnet_cmd_stat
+
+    - name: Check firewalld active state
+      ansible.builtin.command: firewall-cmd --state
+      register: _fw_subnet_state
+      check_mode: false
+      failed_when: false
+      changed_when: false
+      when: _fw_subnet_cmd_stat.stat.exists | default(false)
+
+    - name: Query permanent trusted-zone source for Podman subnet
+      ansible.builtin.command: "firewall-cmd --permanent --zone=trusted --query-source={{ firewall_trusted_subnet }}"
+      register: _fw_subnet_perm_check
+      check_mode: false
+      failed_when: false
+      changed_when: false
+      when: (_fw_subnet_state.rc | default(1)) == 0
+
+    - name: Add Podman subnet to permanent firewalld trusted zone
+      ansible.builtin.command: "firewall-cmd --permanent --zone=trusted --add-source={{ firewall_trusted_subnet }}"
+      changed_when: true
+      when:
+        - (_fw_subnet_state.rc | default(1)) == 0
+        - _fw_subnet_perm_check.rc is defined
+        - _fw_subnet_perm_check.rc != 0
+
+    - name: Query runtime trusted-zone source for Podman subnet
+      ansible.builtin.command: "firewall-cmd --zone=trusted --query-source={{ firewall_trusted_subnet }}"
+      register: _fw_subnet_rt_check
+      check_mode: false
+      failed_when: false
+      changed_when: false
+      when: (_fw_subnet_state.rc | default(1)) == 0
+
+    - name: Add Podman subnet to runtime firewalld trusted zone
+      ansible.builtin.command: "firewall-cmd --zone=trusted --add-source={{ firewall_trusted_subnet }}"
+      changed_when: true
+      when:
+        - (_fw_subnet_state.rc | default(1)) == 0
+        - _fw_subnet_rt_check.rc is defined
+        - _fw_subnet_rt_check.rc != 0
+
+    - name: Check if netavark-firewalld-reload.service exists
+      ansible.builtin.stat:
+        path: /usr/lib/systemd/system/netavark-firewalld-reload.service
+      register: _fw_netavark_reload_unit
+      when: (_fw_subnet_state.rc | default(1)) == 0
+
+    - name: Enable and start netavark-firewalld-reload.service
+      ansible.builtin.systemd:
+        name: netavark-firewalld-reload.service
+        enabled: true
+        state: started
+      when:
+        - (_fw_subnet_state.rc | default(1)) == 0
+        - _fw_netavark_reload_unit.stat.exists | default(false)

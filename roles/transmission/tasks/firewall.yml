@@ -1,46 +1,9 @@
 ---
-- name: Check if firewalld is active on RedHat-family systems
-  ansible.builtin.command: systemctl is-active firewalld
-  register: transmission_firewalld_status
-  changed_when: false
-  failed_when: false
-  when: ansible_facts['os_family'] == 'RedHat'
-
-- name: Check Transmission peer ports in firewalld
-  ansible.builtin.command: "firewall-cmd --permanent --query-port={{ item }}"
-  loop:
-    - "{{ transmission_peer_port }}/tcp"
-    - "{{ transmission_peer_port }}/udp"
-  register: transmission_fw_port_check
-  changed_when: false
-  failed_when: false
-  when:
-    - ansible_facts['os_family'] == 'RedHat'
-    - transmission_firewalld_status.rc == 0
-
-- name: Allow Transmission peer ports in firewalld
-  ansible.builtin.command: "firewall-cmd --permanent --add-port={{ item.item }}"
-  loop: "{{ transmission_fw_port_check.results }}"
-  when:
-    - ansible_facts['os_family'] == 'RedHat'
-    - transmission_firewalld_status.rc == 0
-    - item.rc != 0
-  notify: Reload firewalld
-
-- name: Check if ufw is active on Debian-family systems
-  ansible.builtin.command: ufw status
-  register: transmission_ufw_status
-  changed_when: false
-  failed_when: false
-  when: ansible_facts['os_family'] == 'Debian'
-
-- name: Allow Transmission peer ports in ufw
-  ansible.builtin.command: "ufw allow {{ item }}"
-  loop:
-    - "{{ transmission_peer_port }}/tcp"
-    - "{{ transmission_peer_port }}/udp"
-  when:
-    - ansible_facts['os_family'] == 'Debian'
-    - "'Status: active' in (transmission_ufw_status.stdout | default(''))"
-  register: transmission_ufw_allow
-  changed_when: "'Rule added' in (transmission_ufw_allow.stdout | default(''))"
+- name: Allow Transmission peer ports in host firewall
+  ansible.builtin.include_role:
+    name: firewall
+    tasks_from: allow_ports.yml
+  vars:
+    firewall_ports:
+      - "{{ transmission_peer_port }}/tcp"
+      - "{{ transmission_peer_port }}/udp"

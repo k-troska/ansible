@@ -7,8 +7,3 @@
   ansible.builtin.systemd:
     name: "{{ transmission_service_name }}.service"
     state: restarted
-
-- name: Reload firewalld
-  ansible.builtin.command: firewall-cmd --reload
-  changed_when: false
-  ignore_errors: true

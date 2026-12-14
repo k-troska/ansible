@@ -1,0 +1,110 @@
+---
+- name: Configure host firewall (firewalld on RedHat, ufw on Debian)
+  when: firewall_enabled | bool
+  block:
+    - name: Install firewalld on RedHat-family systems
+      ansible.builtin.dnf:
+        name: firewalld
+        state: present
+      when: ansible_facts['os_family'] == "RedHat"
+
+    - name: Check if firewall-cmd exists
+      ansible.builtin.stat:
+        path: /usr/bin/firewall-cmd
+      register: _firewall_cmd_stat
+      when: ansible_facts['os_family'] == "RedHat"
+
+    - name: Ensure firewalld service is started and enabled
+      ansible.builtin.service:
+        name: firewalld
+        state: started
+        enabled: true
+      when:
+        - ansible_facts['os_family'] == "RedHat"
+        - firewall_enable_service | bool
+        - _firewall_cmd_stat.stat.exists | default(false)
+
+    - name: Check firewalld active state
+      ansible.builtin.command: firewall-cmd --state
+      register: _firewalld_state
+      check_mode: false
+      failed_when: false
+      changed_when: false
+      when:
+        - ansible_facts['os_family'] == "RedHat"
+        - _firewall_cmd_stat.stat.exists | default(false)
+
+    - name: Check permanent firewalld allowed services
+      ansible.builtin.command: "firewall-cmd --permanent --query-service={{ item }}"
+      loop: "{{ firewall_allowed_services | default([]) }}"
+      register: _firewalld_service_perm_check
+      check_mode: false
+      failed_when: false
+      changed_when: false
+      when:
+        - ansible_facts['os_family'] == "RedHat"
+        - (_firewalld_state.rc | default(1)) == 0
+
+    - name: Add allowed services to permanent firewalld configuration
+      ansible.builtin.command: "firewall-cmd --permanent --add-service={{ item.item }}"
+      loop: "{{ _firewalld_service_perm_check.results | default([]) }}"
+      changed_when: true
+      when:
+        - ansible_facts['os_family'] == "RedHat"
+        - (_firewalld_state.rc | default(1)) == 0
+        - item.rc is defined
+        - item.rc != 0
+
+    - name: Check runtime firewalld allowed services
+      ansible.builtin.command: "firewall-cmd --query-service={{ item }}"
+      loop: "{{ firewall_allowed_services | default([]) }}"
+      register: _firewalld_service_runtime_check
+      check_mode: false
+      failed_when: false
+      changed_when: false
+      when:
+        - ansible_facts['os_family'] == "RedHat"
+        - (_firewalld_state.rc | default(1)) == 0
+
+    - name: Add allowed services to runtime firewalld configuration
+      ansible.builtin.command: "firewall-cmd --add-service={{ item.item }}"
+      loop: "{{ _firewalld_service_runtime_check.results | default([]) }}"
+      changed_when: true
+      when:
+        - ansible_facts['os_family'] == "RedHat"
+        - (_firewalld_state.rc | default(1)) == 0
+        - item.rc is defined
+        - item.rc != 0
+
+    - name: Allow configured raw ports
+      ansible.builtin.include_tasks: allow_ports.yml
+      vars:
+        firewall_ports: "{{ firewall_allowed_ports | default([]) }}"
+      when: (firewall_allowed_ports | default([]) | length) > 0
+
+    - name: Check if ufw is installed on Debian-family systems
+      ansible.builtin.stat:
+        path: /usr/sbin/ufw
+      register: _firewall_ufw_stat
+      when: ansible_facts['os_family'] == "Debian"
+
+    - name: Check ufw active status on Debian-family systems
+      ansible.builtin.command: ufw status
+      register: _firewall_ufw_status
+      check_mode: false
+      failed_when: false
+      changed_when: false
+      when:
+        - ansible_facts['os_family'] == "Debian"
+        - _firewall_ufw_stat.stat.exists | default(false)
+
+    - name: Allow services in ufw
+      ansible.builtin.command: "ufw allow {{ item }}"
+      loop: "{{ firewall_allowed_services | default([]) }}"
+      register: _firewall_ufw_service_allow
+      changed_when: "'Rule added' in (_firewall_ufw_service_allow.stdout | default('')) or 'Rules updated' in (_firewall_ufw_service_allow.stdout | default(''))"
+      when:
+        - ansible_facts['os_family'] == "Debian"
+        - _firewall_ufw_stat.stat.exists | default(false)
+        - (_firewall_ufw_status.rc | default(1)) == 0
+        - "'Status: active' in (_firewall_ufw_status.stdout | default(''))"
