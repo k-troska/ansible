@@ -1,0 +1,634 @@
+#!/usr/bin/env python3
+"""Unload models and reclaim VRAM across ComfyUI instances and llama-swap."""
+
+from __future__ import annotations
+
+import argparse
+import http.client
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+DEFAULT_CONFIG_PATH = "/etc/vram-cleanup.json"
+DEFAULT_COMFYUI_INSTANCES = (
+    "comfyui-dual=http://127.0.0.1:8188,"
+    "comfyui-gpu2=http://127.0.0.1:8189,"
+    "comfyui-gpu1=http://127.0.0.1:8190"
+)
+DEFAULT_LLAMA_SWAP_URL = "http://127.0.0.1:9931"
+
+GIB = 1024**3
+MIB = 1024**2
+GPU_ROLE_MAP = {
+    "0000:0e:00.0": "GPU1/x16",
+    "0000:07:00.0": "GPU2/x4",
+}
+
+
+def load_vram_cleanup_config() -> dict[str, Any]:
+    """Load optional JSON config for host-specific URLs and PCI GPU labels."""
+    cfg_path = Path(os.environ.get("VRAM_CLEANUP_CONFIG", DEFAULT_CONFIG_PATH))
+    if not cfg_path.is_file():
+        return {}
+    try:
+        data = json.loads(cfg_path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def fmt_gib(num_bytes: int | float) -> str:
+    """Format a byte count in GiB with two decimals."""
+    return f"{num_bytes / GIB:.2f} GiB"
+
+
+def parse_instances(raw: str) -> list[tuple[str, str]]:
+    """Parse comma-separated name=url pairs into (name, base_url)."""
+    instances: list[tuple[str, str]] = []
+    for entry in raw.split(","):
+        entry = entry.strip()
+        if not entry:
+            continue
+        if "=" in entry:
+            name, url = entry.split("=", 1)
+            instances.append((name.strip(), url.strip().rstrip("/")))
+        else:
+            instances.append((entry, entry.rstrip("/")))
+    return instances
+
+
+def http_request(
+    url: str,
+    method: str = "GET",
+    payload: dict[str, Any] | None = None,
+    timeout: float = 30.0,
+) -> tuple[int, str, Any | None]:
+    """Execute an HTTP request and return (status_code, raw_text, parsed_json_or_none)."""
+    data = None
+    headers = {"Accept": "application/json, text/plain, */*"}
+    if payload is not None:
+        data = json.dumps(payload).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            raw_text = resp.read().decode("utf-8", errors="replace").strip()
+            parsed = _try_json(raw_text)
+            return resp.status, raw_text, parsed
+    except urllib.error.HTTPError as exc:
+        raw_text = exc.read().decode("utf-8", errors="replace").strip()
+        return exc.code, raw_text, _try_json(raw_text)
+    except urllib.error.URLError:
+        raise
+    except (ConnectionError, TimeoutError, http.client.HTTPException, OSError) as exc:
+        # A booting server may accept the TCP connection and then reset it,
+        # time out, or send a truncated response. Normalize these transport
+        # failures to URLError so callers treat them as "unreachable"
+        # instead of crashing with ConnectionResetError.
+        raise urllib.error.URLError(exc) from exc
+
+
+def _try_json(text: str) -> Any | None:
+    if not text:
+        return None
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        return None
+
+
+def read_gpu_sysfs() -> list[dict[str, Any]]:
+    """Read per-GPU VRAM counters from /sys/class/drm/card*/device."""
+    gpus: list[dict[str, Any]] = []
+    drm_root = Path("/sys/class/drm")
+    if not drm_root.exists():
+        return gpus
+
+    for card_dir in sorted(drm_root.glob("card[0-9]*")):
+        if "-" in card_dir.name:
+            continue
+        dev_dir = card_dir / "device"
+        used_path = dev_dir / "mem_info_vram_used"
+        total_path = dev_dir / "mem_info_vram_total"
+        if not (used_path.exists() and total_path.exists()):
+            continue
+        try:
+            used = int(used_path.read_text().strip())
+            total = int(total_path.read_text().strip())
+            pci = dev_dir.resolve().name
+        except (OSError, ValueError):
+            continue
+
+        role = GPU_ROLE_MAP.get(pci)
+        if role is None:
+            role = "display" if total < 4 * GIB else "gpu"
+        gpus.append(
+            {
+                "card": card_dir.name,
+                "pci": pci,
+                "role": role,
+                "vram_used": used,
+                "vram_total": total,
+            }
+        )
+
+    gpus.sort(key=lambda g: g["pci"])
+    return gpus
+
+
+def read_host_ram() -> dict[str, int] | None:
+    """Read host RAM total and used bytes from /proc/meminfo."""
+    meminfo_path = Path("/proc/meminfo")
+    if not meminfo_path.exists():
+        return None
+    values_kb: dict[str, int] = {}
+    try:
+        for line in meminfo_path.read_text().splitlines():
+            parts = line.split()
+            if len(parts) >= 2 and parts[0].rstrip(":") in ("MemTotal", "MemAvailable"):
+                values_kb[parts[0].rstrip(":")] = int(parts[1])
+    except (OSError, ValueError):
+        return None
+
+    if "MemTotal" not in values_kb or "MemAvailable" not in values_kb:
+        return None
+    total = values_kb["MemTotal"] * 1024
+    avail = values_kb["MemAvailable"] * 1024
+    return {"ram_total": total, "ram_used": max(0, total - avail), "ram_available": avail}
+
+
+def extract_comfy_devices(stats: dict[str, Any]) -> list[dict[str, Any]]:
+    """Extract normalized VRAM metrics per device from /system_stats."""
+    out: list[dict[str, Any]] = []
+    for dev in stats.get("devices", []):
+        vram_total = int(dev.get("vram_total", 0))
+        vram_free = int(dev.get("vram_free", 0))
+        out.append(
+            {
+                "index": dev.get("index"),
+                "name": dev.get("name", "unknown"),
+                "vram_total": vram_total,
+                "vram_free": vram_free,
+                "vram_used": max(0, vram_total - vram_free),
+                "torch_vram_total": int(dev.get("torch_vram_total", 0)),
+                "torch_vram_free": int(dev.get("torch_vram_free", 0)),
+            }
+        )
+    return out
+
+
+def sum_device_metrics(devices: list[dict[str, Any]]) -> tuple[int, int]:
+    """Return (sum_vram_used, sum_torch_vram_total)."""
+    return (
+        sum(d["vram_used"] for d in devices),
+        sum(d["torch_vram_total"] for d in devices),
+    )
+
+
+def poll_comfy_stats(base_url: str, wait_sec: float, timeout: float) -> list[dict[str, Any]] | None:
+    """Poll /system_stats until VRAM settles or wait_sec expires."""
+    if wait_sec <= 0:
+        return None
+
+    start = time.monotonic()
+    time.sleep(min(0.5, wait_sec))
+    latest: list[dict[str, Any]] | None = None
+    prev_pair: tuple[int, int] | None = None
+    stable_count = 0
+
+    while True:
+        try:
+            code, _, parsed = http_request(f"{base_url}/system_stats", timeout=timeout)
+            if code == 200 and isinstance(parsed, dict):
+                latest = extract_comfy_devices(parsed)
+                cur_used, cur_torch = sum_device_metrics(latest)
+                if prev_pair is not None:
+                    prev_used, prev_torch = prev_pair
+                    if cur_torch == prev_torch and abs(cur_used - prev_used) <= 32 * MIB:
+                        stable_count += 1
+                    else:
+                        stable_count = 0
+                prev_pair = (cur_used, cur_torch)
+        except urllib.error.URLError:
+            break
+
+        elapsed = time.monotonic() - start
+        if elapsed >= wait_sec:
+            break
+        if elapsed >= 1.2 and stable_count >= 2:
+            break
+        time.sleep(min(0.4, max(0.05, wait_sec - elapsed)))
+
+    return latest
+
+
+def cleanup_comfyui_instance(
+    name: str,
+    base_url: str,
+    *,
+    interrupt: bool,
+    clear_queue: bool,
+    wait_sec: float,
+    timeout: float,
+    dry_run: bool,
+) -> dict[str, Any]:
+    """Inspect and optionally unload models/VRAM for one ComfyUI instance."""
+    result: dict[str, Any] = {"name": name, "url": base_url, "status": "ok"}
+
+    try:
+        code, raw, stats = http_request(f"{base_url}/system_stats", timeout=timeout)
+    except urllib.error.URLError as exc:
+        result["status"] = "offline"
+        result["detail"] = f"offline or still booting ({exc.reason})"
+        return result
+
+    if code >= 400 or not isinstance(stats, dict):
+        result["status"] = "error"
+        result["detail"] = f"GET /system_stats -> HTTP {code}: {raw[:200]}"
+        return result
+
+    before_devices = extract_comfy_devices(stats)
+    result["version"] = stats.get("system", {}).get("comfyui_version")
+    result["before_devices"] = before_devices
+
+    running = 0
+    pending = 0
+    try:
+        q_code, _, q_data = http_request(f"{base_url}/queue", timeout=timeout)
+        if q_code == 200 and isinstance(q_data, dict):
+            running = len(q_data.get("queue_running", []))
+            pending = len(q_data.get("queue_pending", []))
+    except urllib.error.URLError:
+        pass
+    result["queue"] = {"running": running, "pending": pending}
+
+    if dry_run:
+        result["status"] = "dry-run"
+        return result
+
+    actions: list[str] = []
+    if clear_queue and pending > 0:
+        try:
+            cq_code, cq_raw, _ = http_request(
+                f"{base_url}/queue", method="POST", payload={"clear": True}, timeout=timeout
+            )
+        except urllib.error.URLError as exc:
+            result["status"] = "error"
+            result["detail"] = f"POST /queue clear failed: {exc.reason}"
+            return result
+        actions.append(f"clear-queue HTTP {cq_code}")
+        if cq_code >= 400:
+            result["status"] = "error"
+            result["detail"] = f"POST /queue clear -> HTTP {cq_code}: {cq_raw[:200]}"
+            return result
+
+    if interrupt and running > 0:
+        try:
+            int_code, int_raw, _ = http_request(
+                f"{base_url}/interrupt", method="POST", payload={}, timeout=timeout
+            )
+        except urllib.error.URLError as exc:
+            result["status"] = "error"
+            result["detail"] = f"POST /interrupt failed: {exc.reason}"
+            return result
+        actions.append(f"interrupt HTTP {int_code}")
+        if int_code >= 400:
+            result["status"] = "error"
+            result["detail"] = f"POST /interrupt -> HTTP {int_code}: {int_raw[:200]}"
+            return result
+        time.sleep(0.5)
+
+    try:
+        free_code, free_raw, free_json = http_request(
+            f"{base_url}/free",
+            method="POST",
+            payload={"unload_models": True, "free_memory": True},
+            timeout=timeout,
+        )
+    except urllib.error.URLError as exc:
+        result["status"] = "error"
+        result["detail"] = f"POST /free failed: {exc.reason}"
+        return result
+
+    result["free_http_status"] = free_code
+    result["free_response"] = free_json if free_json is not None else free_raw
+    if free_code >= 400:
+        result["status"] = "error"
+        result["detail"] = f"POST /free -> HTTP {free_code}: {free_raw[:200]}"
+        return result
+
+    if running > 0 and not interrupt:
+        result["status"] = "queued"
+        result["actions"] = actions
+        result["detail"] = (
+            f"HTTP {free_code}; {running} running, {pending} pending "
+            "— unload queued until active prompt completes (pass --interrupt to abort)"
+        )
+        return result
+
+    after_devices = poll_comfy_stats(base_url, wait_sec, timeout)
+    if after_devices is not None:
+        result["after_devices"] = after_devices
+        before_used, before_torch = sum_device_metrics(before_devices)
+        after_used, after_torch = sum_device_metrics(after_devices)
+        result["vram_freed_bytes"] = before_used - after_used
+        result["torch_freed_bytes"] = before_torch - after_torch
+    result["actions"] = actions
+    return result
+
+
+def parse_running_models(data: Any) -> list[str]:
+    """Normalize llama-swap GET /running payload into a list of model strings."""
+    if not isinstance(data, dict):
+        return []
+    items = data.get("running", [])
+    if not isinstance(items, list):
+        return []
+    models: list[str] = []
+    for item in items:
+        if isinstance(item, dict):
+            name = item.get("model") or item.get("id") or str(item)
+            state = item.get("state")
+            models.append(f"{name} ({state})" if state else str(name))
+        else:
+            models.append(str(item))
+    return models
+
+
+def cleanup_llama_swap(
+    base_url: str, *, timeout: float, dry_run: bool
+) -> dict[str, Any]:
+    """Inspect and unload active models in llama-swap."""
+    result: dict[str, Any] = {"url": base_url, "status": "ok"}
+
+    try:
+        run_code, run_raw, run_json = http_request(f"{base_url}/running", timeout=timeout)
+    except urllib.error.URLError as exc:
+        result["status"] = "offline"
+        result["detail"] = f"offline ({exc.reason})"
+        return result
+
+    if run_code >= 400 or run_json is None:
+        result["status"] = "error"
+        result["detail"] = f"GET /running -> HTTP {run_code}: {run_raw[:200]}"
+        return result
+
+    before_models = parse_running_models(run_json)
+    result["before_models"] = before_models
+
+    if dry_run:
+        result["status"] = "dry-run"
+        return result
+
+    t0 = time.monotonic()
+    endpoint = "POST /api/models/unload"
+    try:
+        unload_code, unload_raw, unload_json = http_request(
+            f"{base_url}/api/models/unload", method="POST", timeout=timeout
+        )
+        if unload_code in (404, 405):
+            endpoint = "GET /unload"
+            unload_code, unload_raw, unload_json = http_request(
+                f"{base_url}/unload", method="GET", timeout=timeout
+            )
+    except urllib.error.URLError as exc:
+        result["status"] = "error"
+        result["detail"] = f"{endpoint} failed: {exc.reason}"
+        return result
+
+    elapsed = time.monotonic() - t0
+    result["endpoint"] = endpoint
+    result["unload_http_status"] = unload_code
+    result["unload_response"] = unload_json if unload_json is not None else (unload_raw or "(empty body)")
+    result["elapsed_sec"] = round(elapsed, 2)
+
+    if unload_code >= 400:
+        result["status"] = "error"
+        result["detail"] = f"{endpoint} -> HTTP {unload_code}: {unload_raw[:200]}"
+        return result
+
+    after_models: list[str] = []
+    try:
+        post_code, _, post_json = http_request(f"{base_url}/running", timeout=timeout)
+        if post_code == 200 and post_json is not None:
+            after_models = parse_running_models(post_json)
+    except urllib.error.URLError:
+        pass
+    result["after_models"] = after_models
+
+    if after_models:
+        result["status"] = "warning"
+    return result
+
+
+def print_human_report(report: dict[str, Any]) -> None:
+    """Print a readable summary of ComfyUI, llama-swap, and hardware state."""
+    if "comfyui" in report:
+        print("[ComfyUI]")
+        for item in report["comfyui"]:
+            header = f"  {item['name']} ({item['url']})"
+            status = item["status"]
+            if status in ("offline", "error", "queued"):
+                print(f"{header}: {item['detail']}")
+                continue
+
+            q = item.get("queue", {})
+            q_str = f"queue running={q.get('running', 0)} pending={q.get('pending', 0)}"
+            if status == "dry-run":
+                print(f"{header}: dry-run ({q_str})")
+                for d in item.get("before_devices", []):
+                    print(
+                        f"    dev {d['index']}: VRAM {fmt_gib(d['vram_used'])} / {fmt_gib(d['vram_total'])} "
+                        f"(torch {fmt_gib(d['torch_vram_total'])})"
+                    )
+                continue
+
+            actions = item.get("actions") or []
+            act_suffix = f", {', '.join(actions)}" if actions else ""
+            free_resp = item.get("free_response")
+            resp_suffix = f": {free_resp}" if free_resp else ""
+            print(
+                f"{header}: POST /free -> HTTP {item.get('free_http_status')}{resp_suffix} "
+                f"({q_str}{act_suffix})"
+            )
+
+            before_devs = item.get("before_devices", [])
+            after_devs = item.get("after_devices", [])
+            for idx, b_dev in enumerate(before_devs):
+                a_dev = after_devs[idx] if idx < len(after_devs) else b_dev
+                freed = b_dev["vram_used"] - a_dev["vram_used"]
+                print(
+                    f"    dev {b_dev['index']}: VRAM {fmt_gib(b_dev['vram_used'])} -> {fmt_gib(a_dev['vram_used'])} "
+                    f"(freed {fmt_gib(freed)}, torch {fmt_gib(b_dev['torch_vram_total'])} -> {fmt_gib(a_dev['torch_vram_total'])})"
+                )
+
+    if "llama_swap" in report:
+        print("[llama-swap]")
+        ls = report["llama_swap"]
+        status = ls["status"]
+        if status in ("offline", "error"):
+            print(f"  {ls['url']}: {ls['detail']}")
+        elif status == "dry-run":
+            models = ls.get("before_models", [])
+            if models:
+                print(f"  {ls['url']}: dry-run ({len(models)} loaded: {', '.join(models)})")
+            else:
+                print(f"  {ls['url']}: dry-run (idle, 0 models loaded)")
+        else:
+            before_m = ls.get("before_models", [])
+            after_m = ls.get("after_models", [])
+            resp_str = ls.get("unload_response")
+            if isinstance(resp_str, (dict, list)):
+                resp_str = json.dumps(resp_str)
+            base_msg = f"{ls['endpoint']} -> HTTP {ls['unload_http_status']}: {resp_str}"
+            if not before_m:
+                print(f"  {ls['url']}: idle (0 models loaded; {base_msg})")
+            elif not after_m:
+                print(
+                    f"  {ls['url']}: unloaded {', '.join(before_m)} in {ls['elapsed_sec']}s ({base_msg})"
+                )
+            else:
+                print(
+                    f"  {ls['url']}: warning — still running {', '.join(after_m)} ({base_msg})"
+                )
+
+    hw = report.get("hardware", {})
+    print("[Hardware]")
+    before_gpus = hw.get("before_gpus", [])
+    after_gpus = hw.get("after_gpus", [])
+    for idx, b_gpu in enumerate(before_gpus):
+        a_gpu = after_gpus[idx] if idx < len(after_gpus) else b_gpu
+        label = f"  {b_gpu['card']} ({b_gpu['pci']}, {b_gpu['role']})"
+        if report.get("dry_run"):
+            print(f"{label}: {fmt_gib(b_gpu['vram_used'])} / {fmt_gib(b_gpu['vram_total'])}")
+        else:
+            freed = b_gpu["vram_used"] - a_gpu["vram_used"]
+            print(
+                f"{label}: {fmt_gib(b_gpu['vram_used'])} -> {fmt_gib(a_gpu['vram_used'])} "
+                f"/ {fmt_gib(b_gpu['vram_total'])} (freed {fmt_gib(freed)})"
+            )
+
+    b_ram = hw.get("before_ram")
+    a_ram = hw.get("after_ram")
+    if b_ram:
+        if report.get("dry_run") or not a_ram:
+            print(f"  Host RAM: {fmt_gib(b_ram['ram_used'])} / {fmt_gib(b_ram['ram_total'])}")
+        else:
+            print(
+                f"  Host RAM: {fmt_gib(b_ram['ram_used'])} -> {fmt_gib(a_ram['ram_used'])} "
+                f"/ {fmt_gib(b_ram['ram_total'])}"
+            )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Unload models and reclaim VRAM from ComfyUI instances and llama-swap."
+    )
+    parser.add_argument(
+        "target",
+        nargs="?",
+        choices=("all", "comfyui", "llama"),
+        default="all",
+        help="Target subsystem to clean up (default: all)",
+    )
+    parser.add_argument(
+        "--interrupt",
+        action="store_true",
+        help="Interrupt running ComfyUI prompts before calling POST /free",
+    )
+    parser.add_argument(
+        "--clear-queue",
+        action="store_true",
+        help="Clear pending ComfyUI queue items before calling POST /free",
+    )
+    parser.add_argument(
+        "--wait",
+        type=float,
+        default=5.0,
+        help="Max seconds to poll idle ComfyUI /system_stats after /free (default: 5.0)",
+    )
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=120.0,
+        help="HTTP request timeout in seconds (default: 120.0)",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Inspect state only (GET requests only, no mutations)",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Output structured JSON instead of human-readable text",
+    )
+    args = parser.parse_args()
+
+    cfg = load_vram_cleanup_config()
+    if isinstance(cfg.get("gpu_role_map"), dict) and cfg["gpu_role_map"]:
+        GPU_ROLE_MAP.clear()
+        GPU_ROLE_MAP.update({str(k): str(v) for k, v in cfg["gpu_role_map"].items()})
+
+    before_gpus = read_gpu_sysfs()
+    before_ram = read_host_ram()
+
+    report: dict[str, Any] = {"target": args.target, "dry_run": args.dry_run}
+    has_error = False
+
+    if args.target in ("all", "comfyui"):
+        instances_cfg = str(cfg.get("comfyui_instances") or DEFAULT_COMFYUI_INSTANCES)
+        instances = parse_instances(
+            os.environ.get("COMFYUI_INSTANCES", instances_cfg)
+        )
+        comfy_results = []
+        for name, url in instances:
+            res = cleanup_comfyui_instance(
+                name,
+                url,
+                interrupt=args.interrupt,
+                clear_queue=args.clear_queue,
+                wait_sec=args.wait,
+                timeout=args.timeout,
+                dry_run=args.dry_run,
+            )
+            if res["status"] == "error":
+                has_error = True
+            comfy_results.append(res)
+        report["comfyui"] = comfy_results
+
+    if args.target in ("all", "llama"):
+        llama_cfg = str(cfg.get("llama_swap_url") or DEFAULT_LLAMA_SWAP_URL)
+        llama_url = os.environ.get("LLAMA_SWAP_URL", llama_cfg).rstrip("/")
+        ls_res = cleanup_llama_swap(
+            llama_url, timeout=args.timeout, dry_run=args.dry_run
+        )
+        if ls_res["status"] == "error":
+            has_error = True
+        report["llama_swap"] = ls_res
+
+    after_gpus = before_gpus if args.dry_run else read_gpu_sysfs()
+    after_ram = before_ram if args.dry_run else read_host_ram()
+    report["hardware"] = {
+        "before_gpus": before_gpus,
+        "after_gpus": after_gpus,
+        "before_ram": before_ram,
+        "after_ram": after_ram,
+    }
+
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        print_human_report(report)
+
+    return 1 if has_error else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

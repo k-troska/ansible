@@ -1,0 +1,197 @@
+ARG LLAMA_REF={{ llama_swap_llama_ref }}
+ARG AMDGPU_TARGET={{ llama_swap_amdgpu_target }}
+
+FROM docker.io/rocm/dev-ubuntu-24.04:10.2.0-full AS builder
+
+ARG LLAMA_REF
+ARG AMDGPU_TARGET
+
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        build-essential \
+        cmake \
+        ninja-build \
+        git \
+        libssl-dev \
+        libcurl4-openssl-dev \
+        libgomp1 \
+        pkg-config \
+        ca-certificates \
+        python3 && \
+    rm -rf /var/lib/apt/lists/*
+
+RUN git init /src && \
+    cd /src && \
+    git remote add origin https://github.com/ggml-org/llama.cpp.git && \
+    git fetch --depth 1 origin "${LLAMA_REF}" && \
+    git checkout FETCH_HEAD
+
+RUN set -eux; \
+    ROCM_ROOT="$(readlink -f "$(hipconfig -R)")"; \
+    HIP_CLANG="$(hipconfig -l)/clang"; \
+    if [ ! -x "${HIP_CLANG}" ]; then \
+        HIP_CLANG="$(find "${ROCM_ROOT}" -type f -name 'clang++' | head -n1)"; \
+    fi; \
+    echo "ROCM_ROOT=${ROCM_ROOT} HIPCXX=${HIP_CLANG}"; \
+    HIPCXX="${HIP_CLANG}" HIP_PATH="${ROCM_ROOT}" cmake -S /src -B /src/build -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DGGML_HIP=ON \
+        -DAMDGPU_TARGETS="${AMDGPU_TARGET}" \
+        -DGPU_TARGETS="${AMDGPU_TARGET}" \
+        -DGGML_NATIVE=OFF \
+        -DGGML_AVX2=ON \
+        -DGGML_FMA=ON \
+        -DGGML_F16C=ON \
+        -DGGML_BMI2=ON \
+        -DGGML_BACKEND_DL=OFF \
+        -DLLAMA_BUILD_TESTS=OFF \
+        -DLLAMA_BUILD_EXAMPLES=OFF \
+        -DLLAMA_BUILD_SERVER=ON \
+        -DLLAMA_BUILD_APP=ON \
+        -DLLAMA_BUILD_UI=OFF \
+        -DLLAMA_USE_PREBUILT_UI=ON && \
+    cmake --build /src/build --target llama llama-server llama-bench -j"$(nproc)"
+
+RUN mkdir -p /app && \
+    for b in llama llama-server llama-bench llama-cli llama-fit-params; do \
+        if [ -f "/src/build/bin/${b}" ]; then \
+            cp -a "/src/build/bin/${b}" /app/; \
+        fi; \
+    done && \
+    find /src/build -name '*.so*' -exec cp -a {} /app/ \;
+
+RUN python3 - <<'PY'
+import os, re, shutil, subprocess, glob
+
+target = os.environ.get("AMDGPU_TARGET", "{{ llama_swap_amdgpu_target }}")
+rocm_root = os.path.realpath(subprocess.check_output(["hipconfig", "-R"], text=True).strip())
+slim_root = "/rocm-slim"
+slim_lib = os.path.join(slim_root, "lib")
+os.makedirs(slim_lib, exist_ok=True)
+
+env = os.environ.copy()
+ld_paths = ["/app", os.path.join(rocm_root, "lib"), os.path.join(rocm_root, "lib64")]
+for extra in glob.glob(os.path.join(rocm_root, "lib", "*", "lib")):
+    ld_paths.append(extra)
+env["LD_LIBRARY_PATH"] = ":".join(ld_paths)
+
+seeds = glob.glob("/app/*")
+dlopen_patterns = [
+    "libamdhip64.so*", "libhsa-runtime64.so*", "libhsa-amd-aqlprofile64.so*",
+    "librocblas.so*", "libhipblas.so*", "libhipblaslt.so*", "librocsolver.so*",
+    "libamd_comgr.so*", "librocprofiler-register.so*", "libroctx64.so*",
+    "librocroller*.so*", "liborigami*.so*", "libdrm*.so*", "libnuma*.so*",
+]
+for base_dir in set([os.path.join(rocm_root, "lib"), os.path.join(rocm_root, "lib64")] + glob.glob(os.path.join(rocm_root, "lib", "*", "lib"))):
+    if not os.path.isdir(base_dir):
+        continue
+    for pat in dlopen_patterns:
+        seeds.extend(glob.glob(os.path.join(base_dir, pat)))
+
+copied = set()
+queue = list(dict.fromkeys(seeds))
+
+def copy_with_symlinks(path, dest_dir):
+    if not os.path.exists(path):
+        return
+    bname = os.path.basename(path)
+    dst = os.path.join(dest_dir, bname)
+    real = os.path.realpath(path)
+    if real != path:
+        real_dst = os.path.join(dest_dir, os.path.basename(real))
+        if not os.path.exists(real_dst):
+            shutil.copy2(real, real_dst)
+        if not os.path.lexists(dst):
+            os.symlink(os.path.basename(real), dst)
+    else:
+        if not os.path.exists(dst):
+            shutil.copy2(path, dst)
+
+while queue:
+    item = queue.pop(0)
+    if item in copied or not os.path.exists(item):
+        continue
+    copied.add(item)
+    if os.path.realpath(item).startswith(rocm_root):
+        copy_with_symlinks(item, slim_lib)
+    try:
+        out = subprocess.check_output(["ldd", item], env=env, text=True, stderr=subprocess.DEVNULL)
+    except Exception:
+        continue
+    for line in out.splitlines():
+        m = re.search(r"=>\s+(/\S+)", line)
+        if not m:
+            continue
+        dep = m.group(1)
+        if os.path.realpath(dep).startswith(rocm_root) and dep not in copied:
+            queue.append(dep)
+        elif os.path.basename(dep).startswith(("libroc", "libhip", "libhsa", "libamd")) and dep not in copied:
+            copy_with_symlinks(dep, slim_lib)
+            queue.append(dep)
+
+gfx_re = re.compile(r"gfx[0-9a-f]+", re.IGNORECASE)
+for comp in ("rocblas", "hipblaslt"):
+    src_libs = glob.glob(os.path.join(rocm_root, "**", comp, "library"), recursive=True)
+    if not src_libs:
+        print(f"WARNING: no {comp}/library found under {rocm_root}")
+        continue
+    src_lib = src_libs[0]
+    dst_lib = os.path.join(slim_lib, comp, "library")
+    os.makedirs(dst_lib, exist_ok=True)
+    kept = 0
+    for root, _, files in os.walk(src_lib):
+        rel_root = os.path.relpath(root, src_lib)
+        for fn in files:
+            full = os.path.join(root, fn)
+            rel_path = fn if rel_root == "." else os.path.join(rel_root, fn)
+            has_gfx = bool(gfx_re.search(rel_path))
+            if (not has_gfx) or (target.lower() in rel_path.lower()):
+                out_dir = os.path.join(dst_lib, rel_root) if rel_root != "." else dst_lib
+                os.makedirs(out_dir, exist_ok=True)
+                shutil.copy2(full, os.path.join(out_dir, fn))
+                kept += 1
+    print(f"{comp}/library: kept {kept} files from {src_lib}")
+
+for src, dst in [
+    (os.path.join(rocm_root, "share", "amdgpu"), os.path.join(slim_root, "share", "amdgpu")),
+    ("/usr/share/libdrm/amdgpu.ids", os.path.join(slim_root, "share", "libdrm", "amdgpu.ids")),
+]:
+    if os.path.isdir(src):
+        shutil.copytree(src, dst, dirs_exist_ok=True)
+    elif os.path.isfile(src):
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copy2(src, dst)
+PY
+
+FROM docker.io/library/ubuntu:24.04
+
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        libgomp1 \
+        libstdc++6 \
+        libssl3t64 \
+        libcurl4t64 \
+        libdrm2 \
+        libdrm-amdgpu1 \
+        libnuma1 \
+        libelf1 \
+        zlib1g \
+        libzstd1 \
+        ca-certificates && \
+    apt-get clean && \
+    rm -rf /var/lib/apt/lists/*
+
+COPY --from=builder /rocm-slim /opt/rocm
+COPY --from=builder /app /app
+
+RUN printf '/app\n/opt/rocm/lib\n' > /etc/ld.so.conf.d/llama-rocm.conf && ldconfig
+
+ENV LD_LIBRARY_PATH=/app:/opt/rocm/lib \
+    ROCM_PATH=/opt/rocm \
+    ROCBLAS_TENSILE_LIBPATH=/opt/rocm/lib/rocblas/library \
+    HIPBLASLT_TENSILE_LIBPATH=/opt/rocm/lib/hipblaslt/library/{{ llama_swap_amdgpu_target }} \
+    LLAMA_ARG_HOST=0.0.0.0 \
+    LLAMA_ARG_PORT=9931
+
+WORKDIR /app
+ENTRYPOINT ["/app/llama-server"]

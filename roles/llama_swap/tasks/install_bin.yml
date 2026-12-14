@@ -1,0 +1,69 @@
+---
+- name: Check if llama-swap binary is already installed
+  ansible.builtin.stat:
+    path: "{{ llama_swap_bin_path }}"
+  register: _llama_swap_bin_stat
+
+- name: Download and verify llama-swap release binary from GitHub
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      tmpdir=$(mktemp -d)
+      trap 'rm -rf "$tmpdir"' EXIT
+      if [ "{{ llama_swap_version }}" = "latest" ]; then
+        api_url="https://api.github.com/repos/{{ llama_swap_repo }}/releases/latest"
+      else
+        api_url="https://api.github.com/repos/{{ llama_swap_repo }}/releases/tags/{{ llama_swap_version }}"
+      fi
+      release_json="$tmpdir/release.json"
+      curl -fsSL -H "Accept: application/vnd.github+json" "$api_url" -o "$release_json"
+      eval "$(python3 -c 'import json, re, shlex, sys
+      data = json.load(open(sys.argv[1]))
+      assets = data.get("assets", [])
+      tar_a = next((a for a in assets if re.match(r"^llama-swap_.*_linux_amd64\.tar\.gz$", a["name"])), None)
+      cs_a = next((a for a in assets if "checksum" in a["name"].lower() or "sha256" in a["name"].lower()), None)
+      assert tar_a, "No linux_amd64 tar.gz asset found"
+      print("TAR_URL=" + shlex.quote(tar_a["browser_download_url"]))
+      print("TAR_NAME=" + shlex.quote(tar_a["name"]))
+      print("CS_URL=" + shlex.quote(cs_a["browser_download_url"] if cs_a else ""))' "$release_json")"
+      curl -fsSL "$TAR_URL" -o "$tmpdir/$TAR_NAME"
+      if [ -n "$CS_URL" ]; then
+        curl -fsSL "$CS_URL" -o "$tmpdir/checksums.txt"
+        python3 -c 'import hashlib, pathlib, sys
+      tar_path = pathlib.Path(sys.argv[1])
+      cs_lines = pathlib.Path(sys.argv[2]).read_text().splitlines()
+      expected = next((line.split()[0].lower() for line in cs_lines if line.strip() and line.split()[-1].lstrip("./") == tar_path.name), None)
+      assert expected, f"Checksum entry not found for {tar_path.name}"
+      actual = hashlib.sha256(tar_path.read_bytes()).hexdigest().lower()
+      assert actual == expected, f"SHA256 mismatch: expected {expected}, got {actual}"' "$tmpdir/$TAR_NAME" "$tmpdir/checksums.txt"
+      fi
+      mkdir -p "$tmpdir/extract"
+      tar -xzf "$tmpdir/$TAR_NAME" -C "$tmpdir/extract"
+      bin_file=$(find "$tmpdir/extract" -type f -name "llama-swap" | head -n1)
+      install -Dm755 "$bin_file" "{{ llama_swap_bin_path }}"
+    executable: /bin/bash
+  when: not (_llama_swap_bin_stat.stat.exists | default(false))
+
+- name: Install llama-swap-slot-runner script
+  ansible.builtin.copy:
+    src: slot-cache-runner.py
+    dest: "{{ llama_swap_runner_path }}"
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Install parameterized vram-cleanup script
+  ansible.builtin.copy:
+    src: vram-cleanup
+    dest: "{{ llama_swap_vram_cleanup_path }}"
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Deploy /etc/vram-cleanup.json configuration
+  ansible.builtin.template:
+    src: vram-cleanup.json.j2
+    dest: "{{ llama_swap_vram_cleanup_config_path }}"
+    owner: root
+    group: root
+    mode: '0644'

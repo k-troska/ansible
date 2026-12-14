@@ -1,0 +1,78 @@
+# Managed by Ansible (llama_swap role)
+healthCheckTimeout: {{ llama_swap_health_check_timeout | int }}
+startPort: {{ llama_swap_start_port | int }}
+logLevel: {{ llama_swap_log_level | to_json }}
+logToStdout: "both"
+includeAliasesInList: false
+sendLoadingState: {{ (llama_swap_send_loading_state | bool) | to_json }}
+globalTTL: {{ llama_swap_global_ttl | int }}
+unloadTimeout: {{ llama_swap_unload_timeout | int }}
+
+{% if llama_swap_groups | length > 0 %}
+groups:
+{% for gname, gcfg in llama_swap_groups.items() %}
+  {{ gname | to_json }}:
+    swap: {{ (gcfg.swap | default(true) | bool) | to_json }}
+    exclusive: {{ (gcfg.exclusive | default(true) | bool) | to_json }}
+    members:
+{% for member in gcfg.members | default([]) %}
+      - {{ member | to_json }}
+{% endfor %}
+{% endfor %}
+
+{% endif %}
+models:
+{% if llama_swap_models | length == 0 %}
+  {}
+{% else %}
+{% for model in llama_swap_models %}
+{% set is_rocm = (model.backend | default('rocm')) == 'rocm' %}
+{% set image_ref = model.image | default(llama_swap_rocm_image if is_rocm else llama_swap_vulkan_image) %}
+{% set cache_dir = llama_swap_slot_cache_dir ~ '/' ~ model.cache_subdir %}
+  {{ model.id | to_json }}:
+    name: {{ model.display_name | to_json }}
+    proxy: "http://127.0.0.1:${PORT}"
+    checkEndpoint: /health
+{% if model.aliases | default([]) | length > 0 %}
+    aliases:
+{% for alias in model.aliases %}
+      - {{ alias | to_json }}
+{% endfor %}
+{% endif %}
+    cmd: >-
+      {{ llama_swap_runner_path }} start
+      --port ${PORT}
+      --container {{ model.container_name }}
+      --cache-dir {{ cache_dir }}
+      --slots {{ model.slots | default(1) | int }}
+      --min-tokens {{ model.min_tokens | default(2048) | int }}
+      --image {{ image_ref }}
+      --
+      /usr/bin/podman run --replace --rm --init
+      --name {{ model.container_name }}
+      --label managed-by=llama-swap
+      --pull=never
+{% if is_rocm %}
+      --device /dev/kfd
+      --device /dev/dri
+      --ipc=host
+      -e HIPBLASLT_TENSILE_LIBPATH=/opt/rocm/lib/hipblaslt/library/{{ llama_swap_amdgpu_target }}
+{% else %}
+      --device /dev/dri
+{% endif %}
+      --group-add keep-groups
+      --security-opt label=disable
+      --oom-score-adj=500
+      --ulimit nofile=65536:65536
+      -v {{ llama_swap_models_dir }}:/models:ro
+      -v {{ cache_dir }}:/slot-cache:rw
+      -p 127.0.0.1:__INTERNAL_PORT__:8080
+      {{ image_ref }}
+      {{ model.llama_args | join(' ') }}
+      --slot-save-path /slot-cache/
+      --host 0.0.0.0 --port 8080
+      --metrics --slots
+    cmdStop: "{{ llama_swap_runner_path }} stop --container {{ model.container_name }} --min-tokens {{ model.min_tokens | default(2048) | int }} --wait-busy {{ model.wait_busy | default(20) | int }} --save-timeout {{ model.save_timeout | default(80) | int }} --stop-timeout {{ model.stop_timeout | default(15) | int }} --skip-unchanged"
+
+{% endfor %}
+{% endif %}

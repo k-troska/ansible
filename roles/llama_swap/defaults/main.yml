@@ -1,0 +1,57 @@
+---
+# Service account and filesystem layout (rootless Podman)
+llama_swap_user: "ai"
+llama_swap_group: "ai"
+llama_swap_home: "/var/lib/ai"
+llama_swap_data_root: "/var/lib/llama"
+llama_swap_models_dir: "{{ llama_swap_data_root }}/models"
+llama_swap_slot_cache_dir: "{{ llama_swap_data_root }}/slot-cache"
+llama_swap_podman_tmpdir: "{{ llama_swap_data_root }}/podman-tmp"
+llama_swap_build_dir: "/opt/llama-swap-build"
+
+# llama-swap binary release
+llama_swap_repo: "mostlygeek/llama-swap"
+llama_swap_version: "latest"
+llama_swap_bin_path: "/usr/local/bin/llama-swap"
+llama_swap_runner_path: "/usr/local/bin/llama-swap-slot-runner"
+llama_swap_vram_cleanup_path: "/usr/local/bin/vram-cleanup"
+llama_swap_vram_cleanup_config_path: "/etc/vram-cleanup.json"
+
+# llama.cpp container images (built on-host for target GPU architecture)
+llama_swap_llama_ref: "527b67126edabbaec810786ef4ffa98046f6e7b0"
+llama_swap_amdgpu_target: "gfx1201"
+llama_swap_rocm_base_image: "localhost/llama-rocm:10.2-{{ llama_swap_amdgpu_target }}"
+llama_swap_rocm_image: "localhost/llama-rocm:1.1.0"
+llama_swap_vulkan_base_image: "localhost/llama-vulkan:f45-radv"
+llama_swap_vulkan_image: "localhost/llama-vulkan:1.1.0"
+llama_swap_build_rocm: true
+llama_swap_build_vulkan: true
+llama_swap_force_rebuild: false
+
+# Runtime networking & timeouts
+llama_swap_internal_host: "127.0.0.1"
+llama_swap_internal_port: 19930
+llama_swap_start_port: 19931
+llama_swap_https_port: 9931
+llama_swap_health_check_timeout: 420
+llama_swap_log_level: "info"
+llama_swap_send_loading_state: false
+llama_swap_global_ttl: 3600
+llama_swap_unload_timeout: 120
+llama_swap_cache_save_interval: "15m"
+
+# Declarative swap groups and models (defined per host in host_vars/)
+llama_swap_groups: {}
+llama_swap_models: []
+
+# Firewall & Apache httpd reverse proxy
+llama_swap_configure_firewall: true
+llama_swap_httpd_enabled: true
+llama_swap_httpd_server_name: "ai.local.example.com"
+llama_swap_httpd_ssl_cert_path: "/etc/letsencrypt/live/ai/fullchain.pem"
+llama_swap_httpd_ssl_key_path: "/etc/letsencrypt/live/ai/privkey.pem"
+llama_swap_httpd_proxy_timeout: 3600
+
+# vram-cleanup host config
+llama_swap_vram_cleanup_comfyui_instances: "comfyui-primary=http://127.0.0.1:18188"
+llama_swap_vram_cleanup_gpu_roles: {}

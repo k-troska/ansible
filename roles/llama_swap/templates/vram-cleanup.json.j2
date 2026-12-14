@@ -1,0 +1,7 @@
+{{
+  {
+    'llama_swap_url': 'http://' ~ llama_swap_internal_host ~ ':' ~ (llama_swap_internal_port | string),
+    'comfyui_instances': llama_swap_vram_cleanup_comfyui_instances,
+    'gpu_role_map': llama_swap_vram_cleanup_gpu_roles
+  } | to_nice_json
+}}

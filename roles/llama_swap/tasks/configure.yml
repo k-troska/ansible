@@ -1,0 +1,9 @@
+---
+- name: Deploy and validate llama-swap configuration
+  ansible.builtin.template:
+    src: config.yaml.j2
+    dest: "{{ llama_swap_home }}/.config/llama-swap/config.yaml"
+    owner: "{{ llama_swap_user }}"
+    group: "{{ llama_swap_group }}"
+    mode: '0644'
+    validate: "{{ llama_swap_bin_path }} -config %s -validate"

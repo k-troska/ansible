@@ -1,0 +1,8 @@
+---
+- name: Allow llama-swap HTTPS port in host firewall
+  ansible.builtin.include_role:
+    name: firewall
+    tasks_from: allow_ports.yml
+  vars:
+    firewall_ports:
+      - "{{ llama_swap_https_port }}/tcp"

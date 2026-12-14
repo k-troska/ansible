@@ -1,0 +1,42 @@
+# Managed by Ansible (llama_swap role)
+{% set log_dir = '${APACHE_LOG_DIR}' if ansible_facts['os_family'] == 'Debian' else '/var/log/httpd' %}
+{% if httpd_ssl_ready | bool %}
+Listen {{ llama_swap_https_port | int }} https
+
+<VirtualHost *:{{ llama_swap_https_port | int }}>
+    ServerName {{ llama_swap_httpd_server_name }}
+
+    SSLEngine on
+    SSLCertificateFile {{ llama_swap_httpd_ssl_cert_path }}
+    SSLCertificateKeyFile {{ llama_swap_httpd_ssl_key_path }}
+
+    SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1
+    SSLCipherSuite HIGH:!aNULL:!MD5:!3DES
+
+    SetEnv no-gzip 1
+    ProxyPreserveHost On
+    ProxyRequests Off
+    ProxyTimeout {{ llama_swap_httpd_proxy_timeout | int }}
+    ProxyPass / http://{{ llama_swap_internal_host }}:{{ llama_swap_internal_port | int }}/ flushpackets=on keepalive=on timeout={{ llama_swap_httpd_proxy_timeout | int }}
+    ProxyPassReverse / http://{{ llama_swap_internal_host }}:{{ llama_swap_internal_port | int }}/
+
+    ErrorLog {{ log_dir }}/llama-swap-ssl-error.log
+    CustomLog {{ log_dir }}/llama-swap-ssl-access.log combined
+</VirtualHost>
+{% else %}
+Listen {{ llama_swap_https_port | int }}
+
+<VirtualHost *:{{ llama_swap_https_port | int }}>
+    ServerName {{ llama_swap_httpd_server_name }}
+
+    SetEnv no-gzip 1
+    ProxyPreserveHost On
+    ProxyRequests Off
+    ProxyTimeout {{ llama_swap_httpd_proxy_timeout | int }}
+    ProxyPass / http://{{ llama_swap_internal_host }}:{{ llama_swap_internal_port | int }}/ flushpackets=on keepalive=on timeout={{ llama_swap_httpd_proxy_timeout | int }}
+    ProxyPassReverse / http://{{ llama_swap_internal_host }}:{{ llama_swap_internal_port | int }}/
+
+    ErrorLog {{ log_dir }}/llama-swap-error.log
+    CustomLog {{ log_dir }}/llama-swap-access.log combined
+</VirtualHost>
+{% endif %}

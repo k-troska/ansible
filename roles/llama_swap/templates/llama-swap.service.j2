@@ -1,0 +1,23 @@
+[Unit]
+Description=llama-swap Model Router (Podman ROCm/Vulkan backends)
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor={{ llama_swap_data_root }}
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+Type=simple
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart={{ llama_swap_bin_path }} \
+  -config {{ llama_swap_home }}/.config/llama-swap/config.yaml \
+  -listen {{ llama_swap_internal_host }}:{{ llama_swap_internal_port }} \
+  -watch-config
+ExecStopPost=-/usr/bin/podman stop --ignore -t 10 --filter label=managed-by=llama-swap
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=135
+LimitNOFILE=65536
+
+[Install]
+WantedBy=default.target

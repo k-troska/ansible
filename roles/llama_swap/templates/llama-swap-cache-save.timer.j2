@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodically save idle llama-swap slot caches to disk
+
+[Timer]
+OnBootSec=10m
+OnUnitActiveSec={{ llama_swap_cache_save_interval }}
+RandomizedDelaySec=1m
+Persistent=false
+
+[Install]
+WantedBy=timers.target

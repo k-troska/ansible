@@ -1,0 +1,37 @@
+---
+- name: Deploy user systemd units for llama-swap
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "{{ llama_swap_home }}/.config/systemd/user/{{ item }}"
+    owner: "{{ llama_swap_user }}"
+    group: "{{ llama_swap_group }}"
+    mode: '0644'
+  loop:
+    - llama-swap.service
+    - llama-swap-cache-save.service
+    - llama-swap-cache-save.timer
+  register: _llama_swap_units
+
+- name: Reload user systemd daemon for {{ llama_swap_user }}
+  ansible.builtin.systemd:
+    scope: user
+    daemon_reload: true
+  become: true
+  become_user: "{{ llama_swap_user }}"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ podman_rootless_uid }}"
+  when: _llama_swap_units is changed
+
+- name: Ensure llama-swap service and cache-save timer are enabled and started
+  ansible.builtin.systemd:
+    scope: user
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop:
+    - llama-swap.service
+    - llama-swap-cache-save.timer
+  become: true
+  become_user: "{{ llama_swap_user }}"
+  environment:
+    XDG_RUNTIME_DIR: "/run/user/{{ podman_rootless_uid }}"

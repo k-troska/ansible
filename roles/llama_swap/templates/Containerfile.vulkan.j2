@@ -1,0 +1,73 @@
+ARG LLAMA_REF={{ llama_swap_llama_ref }}
+
+FROM registry.fedoraproject.org/fedora:45 AS builder
+
+ARG LLAMA_REF
+
+RUN dnf install -y --setopt=install_weak_deps=False \
+        gcc-c++ \
+        cmake \
+        ninja-build \
+        git \
+        openssl-devel \
+        libcurl-devel \
+        vulkan-loader-devel \
+        vulkan-headers \
+        glslc \
+        spirv-headers-devel \
+        libgomp \
+        pkgconf-pkg-config && \
+    dnf clean all
+
+RUN git init /src && \
+    cd /src && \
+    git remote add origin https://github.com/ggml-org/llama.cpp.git && \
+    git fetch --depth 1 origin "${LLAMA_REF}" && \
+    git checkout FETCH_HEAD
+
+RUN cmake -S /src -B /src/build -G Ninja \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DGGML_VULKAN=ON \
+        -DGGML_NATIVE=OFF \
+        -DGGML_AVX2=ON \
+        -DGGML_FMA=ON \
+        -DGGML_F16C=ON \
+        -DGGML_BMI2=ON \
+        -DGGML_BACKEND_DL=OFF \
+        -DLLAMA_BUILD_TESTS=OFF \
+        -DLLAMA_BUILD_EXAMPLES=OFF \
+        -DLLAMA_BUILD_SERVER=ON \
+        -DLLAMA_BUILD_APP=ON \
+        -DLLAMA_BUILD_UI=OFF \
+        -DLLAMA_USE_PREBUILT_UI=ON && \
+    cmake --build /src/build --target llama llama-server llama-bench -j"$(nproc)"
+
+RUN mkdir -p /app && \
+    for b in llama llama-server llama-bench llama-cli llama-fit-params; do \
+        if [ -f "/src/build/bin/${b}" ]; then \
+            cp -a "/src/build/bin/${b}" /app/; \
+        fi; \
+    done && \
+    find /src/build -name '*.so*' -exec cp -a {} /app/ \;
+
+FROM registry.fedoraproject.org/fedora:45
+
+RUN dnf install -y --setopt=install_weak_deps=False \
+        mesa-vulkan-drivers \
+        vulkan-loader \
+        libgomp \
+        libcurl-minimal \
+        openssl-libs \
+        libstdc++ \
+        ca-certificates && \
+    dnf clean all && \
+    rm -rf /var/cache/dnf
+
+COPY --from=builder /app /app
+
+ENV LD_LIBRARY_PATH=/app \
+    LLAMA_ARG_HOST=0.0.0.0 \
+    LLAMA_ARG_PORT=9931
+
+WORKDIR /app
+ENTRYPOINT ["/app/llama-server"]

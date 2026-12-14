@@ -1,0 +1,23 @@
+---
+- name: Configure rootless Podman user and storage directories for llama-swap
+  ansible.builtin.include_tasks: user.yml
+
+- name: Install llama-swap binary, slot-cache runner, and vram-cleanup
+  ansible.builtin.include_tasks: install_bin.yml
+
+- name: Build ROCm and Vulkan llama.cpp Podman images
+  ansible.builtin.include_tasks: build_images.yml
+
+- name: Configure llama-swap YAML
+  ansible.builtin.include_tasks: configure.yml
+
+- name: Configure rootless systemd user units for llama-swap
+  ansible.builtin.include_tasks: systemd.yml
+
+- name: Configure firewall port for llama-swap HTTPS proxy
+  ansible.builtin.include_tasks: firewall.yml
+  when: llama_swap_configure_firewall | bool
+
+- name: Configure Apache httpd reverse proxy for llama-swap
+  ansible.builtin.include_tasks: httpd.yml
+  when: llama_swap_httpd_enabled | bool

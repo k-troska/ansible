@@ -1,0 +1,105 @@
+---
+- name: Render llama.cpp Containerfiles
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "{{ llama_swap_build_dir }}/{{ item }}"
+    owner: root
+    group: root
+    mode: '0644'
+  loop:
+    - Containerfile.rocm
+    - Containerfile.vulkan
+    - Containerfile.slot-cache
+  register: _llama_swap_containerfiles
+
+- name: Build ROCm llama-server Podman image as {{ llama_swap_user }}
+  when: llama_swap_build_rocm | bool
+  block:
+    - name: Check if {{ llama_swap_rocm_image }} already exists for {{ llama_swap_user }}
+      ansible.builtin.command: "podman image exists {{ llama_swap_rocm_image }}"
+      become: true
+      become_user: "{{ llama_swap_user }}"
+      register: _llama_swap_rocm_exists
+      check_mode: false
+      changed_when: false
+      failed_when: false
+
+    - name: Build base ROCm llama-server image
+      ansible.builtin.command:
+        cmd: >-
+          podman build
+          -f {{ llama_swap_build_dir }}/Containerfile.rocm
+          -t {{ llama_swap_rocm_base_image }}
+          {{ llama_swap_build_dir }}
+      become: true
+      become_user: "{{ llama_swap_user }}"
+      environment:
+        TMPDIR: "{{ llama_swap_podman_tmpdir }}"
+      when: >-
+        (_llama_swap_rocm_exists.rc != 0)
+        or (llama_swap_force_rebuild | bool)
+        or (_llama_swap_containerfiles.results[0] is changed)
+
+    - name: Build slot-cache-enabled ROCm llama-server image
+      ansible.builtin.command:
+        cmd: >-
+          podman build
+          --build-arg BASE_IMAGE={{ llama_swap_rocm_base_image }}
+          -f {{ llama_swap_build_dir }}/Containerfile.slot-cache
+          -t {{ llama_swap_rocm_image }}
+          {{ llama_swap_build_dir }}
+      become: true
+      become_user: "{{ llama_swap_user }}"
+      environment:
+        TMPDIR: "{{ llama_swap_podman_tmpdir }}"
+      when: >-
+        (_llama_swap_rocm_exists.rc != 0)
+        or (llama_swap_force_rebuild | bool)
+        or (_llama_swap_containerfiles.results[0] is changed)
+        or (_llama_swap_containerfiles.results[2] is changed)
+
+- name: Build Vulkan llama-server Podman image as {{ llama_swap_user }}
+  when: llama_swap_build_vulkan | bool
+  block:
+    - name: Check if {{ llama_swap_vulkan_image }} already exists for {{ llama_swap_user }}
+      ansible.builtin.command: "podman image exists {{ llama_swap_vulkan_image }}"
+      become: true
+      become_user: "{{ llama_swap_user }}"
+      register: _llama_swap_vulkan_exists
+      check_mode: false
+      changed_when: false
+      failed_when: false
+
+    - name: Build base Vulkan llama-server image
+      ansible.builtin.command:
+        cmd: >-
+          podman build
+          -f {{ llama_swap_build_dir }}/Containerfile.vulkan
+          -t {{ llama_swap_vulkan_base_image }}
+          {{ llama_swap_build_dir }}
+      become: true
+      become_user: "{{ llama_swap_user }}"
+      environment:
+        TMPDIR: "{{ llama_swap_podman_tmpdir }}"
+      when: >-
+        (_llama_swap_vulkan_exists.rc != 0)
+        or (llama_swap_force_rebuild | bool)
+        or (_llama_swap_containerfiles.results[1] is changed)
+
+    - name: Build slot-cache-enabled Vulkan llama-server image
+      ansible.builtin.command:
+        cmd: >-
+          podman build
+          --build-arg BASE_IMAGE={{ llama_swap_vulkan_base_image }}
+          -f {{ llama_swap_build_dir }}/Containerfile.slot-cache
+          -t {{ llama_swap_vulkan_image }}
+          {{ llama_swap_build_dir }}
+      become: true
+      become_user: "{{ llama_swap_user }}"
+      environment:
+        TMPDIR: "{{ llama_swap_podman_tmpdir }}"
+      when: >-
+        (_llama_swap_vulkan_exists.rc != 0)
+        or (llama_swap_force_rebuild | bool)
+        or (_llama_swap_containerfiles.results[1] is changed)
+        or (_llama_swap_containerfiles.results[2] is changed)
