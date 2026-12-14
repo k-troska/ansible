@@ -1,0 +1,28 @@
+---
+- name: Install Podman and ensure Quadlet systemd directory exists
+  when: not (_podman_base_configured | default(false) | bool)
+  block:
+    - name: Install Podman on RedHat-family systems
+      ansible.builtin.dnf:
+        name: podman
+        state: present
+      when: ansible_facts['os_family'] == 'RedHat'
+
+    - name: Install Podman on Debian-family systems
+      ansible.builtin.apt:
+        name: podman
+        state: present
+        update_cache: true
+      when: ansible_facts['os_family'] == 'Debian'
+
+    - name: Ensure Podman Quadlet systemd directory exists
+      ansible.builtin.file:
+        path: /etc/containers/systemd
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
+    - name: Mark Podman base setup complete
+      ansible.builtin.set_fact:
+        _podman_base_configured: true

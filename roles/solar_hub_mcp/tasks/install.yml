@@ -1,16 +1,8 @@
 ---
-- name: Install Podman on RedHat-family systems
-  ansible.builtin.dnf:
+- name: Ensure Podman and Quadlet directory are configured
+  ansible.builtin.include_role:
     name: podman
-    state: present
-  when: ansible_facts['os_family'] == 'RedHat'
-
-- name: Install Podman on Debian-family systems
-  ansible.builtin.apt:
-    name: podman
-    state: present
-    update_cache: true
-  when: ansible_facts['os_family'] == 'Debian'
+    tasks_from: base.yml
 
 - name: Ensure solar-hub-mcp system group exists
   ansible.builtin.group:
@@ -69,35 +61,22 @@
   when: solar_hub_mcp_install_method in ['local_build', 'git_build']
   changed_when: true
 
-- name: Log in to container registry for solar-hub-mcp image pull
-  ansible.builtin.command:
-    cmd: "podman login {{ solar_hub_mcp_registry_host }} -u {{ solar_hub_mcp_registry_username }} --password-stdin"
-    stdin: "{{ solar_hub_mcp_registry_password }}"
+- name: Pull solar-hub-mcp container image
+  ansible.builtin.include_role:
+    name: podman
+    tasks_from: pull_image.yml
+  vars:
+    podman_image: "{{ solar_hub_mcp_image }}"
+    podman_registry_login: "{{ solar_hub_mcp_registry_login }}"
+    podman_registry_host: "{{ solar_hub_mcp_registry_host }}"
+    podman_registry_username: "{{ solar_hub_mcp_registry_username }}"
+    podman_registry_password: "{{ solar_hub_mcp_registry_password }}"
+  when: solar_hub_mcp_install_method == 'image'
+
+- name: Notify solar-hub-mcp restart when container image changed
+  ansible.builtin.command: "true"
+  changed_when: true
+  notify: Restart solar-hub-mcp service
   when:
     - solar_hub_mcp_install_method == 'image'
-    - solar_hub_mcp_registry_login | bool
-  no_log: true
-  changed_when: false
-
-- name: Inspect current local solar-hub-mcp image ID
-  ansible.builtin.command:
-    cmd: "podman image inspect --format '{{ '{{' }}.Id{{ '}}' }}' {{ solar_hub_mcp_image }}"
-  register: solar_hub_mcp_image_before
-  changed_when: false
-  failed_when: false
-  when: solar_hub_mcp_install_method == 'image'
-
-- name: Pull solar-hub-mcp container image
-  ansible.builtin.command:
-    cmd: "podman pull {{ solar_hub_mcp_image }}"
-  register: solar_hub_mcp_pull
-  changed_when: false
-  when: solar_hub_mcp_install_method == 'image'
-
-- name: Inspect pulled solar-hub-mcp image ID
-  ansible.builtin.command:
-    cmd: "podman image inspect --format '{{ '{{' }}.Id{{ '}}' }}' {{ solar_hub_mcp_image }}"
-  register: solar_hub_mcp_image_after
-  changed_when: "(solar_hub_mcp_image_before.stdout | default('')) != (solar_hub_mcp_image_after.stdout | default(''))"
-  notify: Restart solar-hub-mcp service
-  when: solar_hub_mcp_install_method == 'image'
+    - podman_image_changed | default(false) | bool

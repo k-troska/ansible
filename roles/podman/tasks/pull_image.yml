@@ -1,0 +1,40 @@
+---
+- name: Validate podman pull_image inputs
+  ansible.builtin.assert:
+    that:
+      - podman_image is defined and (podman_image | length > 0)
+    fail_msg: "podman/pull_image.yml requires podman_image."
+
+- name: Log in to container registry when enabled
+  ansible.builtin.command:
+    cmd: "podman login {{ podman_registry_host }} -u {{ podman_registry_username }} --password-stdin"
+    stdin: "{{ podman_registry_password }}"
+  when:
+    - podman_registry_login | default(false) | bool
+    - (podman_registry_host | default('') | length) > 0
+    - (podman_registry_username | default('') | length) > 0
+    - (podman_registry_password | default('') | length) > 0
+  no_log: true
+  changed_when: false
+
+- name: Inspect current local container image ID
+  ansible.builtin.command:
+    cmd: "podman image inspect --format '{{ '{{' }}.Id{{ '}}' }}' {{ podman_image }}"
+  register: _podman_image_before
+  changed_when: false
+  failed_when: false
+
+- name: Pull container image {{ podman_image }}
+  ansible.builtin.command:
+    cmd: "podman pull {{ podman_image }}"
+  changed_when: false
+
+- name: Inspect pulled container image ID
+  ansible.builtin.command:
+    cmd: "podman image inspect --format '{{ '{{' }}.Id{{ '}}' }}' {{ podman_image }}"
+  register: _podman_image_after
+  changed_when: false
+
+- name: Record whether container image changed
+  ansible.builtin.set_fact:
+    podman_image_changed: "{{ (_podman_image_before.stdout | default('')) != (_podman_image_after.stdout | default('')) }}"
