@@ -1,0 +1,69 @@
+---
+- name: Stage requirements-comfy.txt for ComfyUI ROCm container build
+  ansible.builtin.copy:
+    src: requirements-comfy.txt
+    dest: "{{ comfyui_build_dir }}/requirements-comfy.txt"
+    owner: root
+    group: root
+    mode: '0644'
+  register: _comfyui_req_comfy
+
+- name: Render requirements-nodes.txt for ComfyUI ROCm container build
+  ansible.builtin.template:
+    src: requirements-nodes.txt.j2
+    dest: "{{ comfyui_build_dir }}/requirements-nodes.txt"
+    owner: root
+    group: root
+    mode: '0644'
+  register: _comfyui_req_nodes
+
+- name: Render Containerfile.rocm for ComfyUI
+  ansible.builtin.template:
+    src: Containerfile.rocm.j2
+    dest: "{{ comfyui_build_dir }}/Containerfile.rocm"
+    owner: root
+    group: root
+    mode: '0644'
+  register: _comfyui_containerfile
+
+- name: Check if ComfyUI ROCm image already exists for {{ comfyui_user }}
+  ansible.builtin.command: "podman image exists {{ comfyui_image_repo }}:{{ comfyui_image_tag }}"
+  become: true
+  become_user: "{{ comfyui_user }}"
+  register: _comfyui_image_exists
+  check_mode: false
+  changed_when: false
+  failed_when: false
+
+- name: Tag rollback image before rebuilding ComfyUI ROCm image
+  ansible.builtin.command: "podman tag {{ comfyui_image_repo }}:latest {{ comfyui_image_repo }}:pre-rebuild"
+  become: true
+  become_user: "{{ comfyui_user }}"
+  changed_when: false
+  failed_when: false
+  when:
+    - _comfyui_image_exists.rc == 0
+    - >-
+      (comfyui_force_rebuild | bool)
+      or (_comfyui_req_comfy is changed)
+      or (_comfyui_req_nodes is changed)
+      or (_comfyui_containerfile is changed)
+
+- name: Build ComfyUI ROCm Podman image as {{ comfyui_user }}
+  ansible.builtin.command:
+    cmd: >-
+      podman build
+      -f {{ comfyui_build_dir }}/Containerfile.rocm
+      -t {{ comfyui_image_repo }}:{{ comfyui_image_tag }}
+      -t {{ comfyui_image_repo }}:latest
+      {{ comfyui_build_dir }}
+  become: true
+  become_user: "{{ comfyui_user }}"
+  environment:
+    TMPDIR: "{{ comfyui_podman_tmpdir }}"
+  when: >-
+    (_comfyui_image_exists.rc != 0)
+    or (comfyui_force_rebuild | bool)
+    or (_comfyui_req_comfy is changed)
+    or (_comfyui_req_nodes is changed)
+    or (_comfyui_containerfile is changed)

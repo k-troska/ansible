@@ -1,0 +1,102 @@
+---
+# Service account and filesystem layout (rootless Podman)
+comfyui_user: "ai"
+comfyui_group: "ai"
+comfyui_home: "/var/lib/ai"
+comfyui_data_root: "/var/lib/comfyui"
+comfyui_app_dir: "{{ comfyui_data_root }}/app"
+comfyui_models_dir: "{{ comfyui_data_root }}/models"
+comfyui_custom_nodes_dir: "{{ comfyui_data_root }}/custom_nodes"
+comfyui_output_dir: "{{ comfyui_data_root }}/output"
+comfyui_temp_dir: "{{ comfyui_data_root }}/temp"
+comfyui_user_dir: "{{ comfyui_data_root }}/user"
+comfyui_cache_dir: "{{ comfyui_data_root }}/cache"
+comfyui_build_dir: "/opt/comfyui-build"
+comfyui_podman_tmpdir: "/var/lib/llama/podman-tmp"
+
+# ComfyUI source & custom nodes
+comfyui_repo: "https://github.com/Comfy-Org/ComfyUI.git"
+comfyui_version: "v0.46.0"
+comfyui_sam2_ref: "2b90b9f5ceec907a1c18123530e92e794ad901a4"
+comfyui_llama_cpp_python_version: "0.3.37"
+comfyui_custom_nodes: []
+
+# ROCm container build settings
+comfyui_amdgpu_target: "gfx1201"
+comfyui_rocm_version: "10.2.0"
+comfyui_torch_version: "2.15.0"
+comfyui_torchvision_version: "0.29.2"
+comfyui_torchaudio_version: "2.11.1"
+comfyui_rocm_index_url: "https://stable.repo.amd.com/rocm/whl-next/"
+comfyui_llama_cpp_vulkan: false
+comfyui_image_repo: "localhost/comfyui-rocm"
+comfyui_image_tag: "10.2-f45-{{ comfyui_amdgpu_target }}"
+comfyui_force_rebuild: false
+
+# Python dependencies for custom nodes (excludes NVIDIA-only/unused wheels by default)
+comfyui_node_pip_packages:
+  - "gguf>=0.17.1"
+  - "protobuf"
+  - "ftfy"
+  - "accelerate>=1.2.1"
+  - "diffusers>=0.33.0"
+  - "peft>=0.17.0"
+  - "pyloudnorm"
+  - "google-generativeai>=0.8.3"
+  - "dotenv"
+  - "python-dotenv"
+  - "matplotlib"
+  - "scikit-image"
+  - "scikit-learn"
+  - "opencv-contrib-python"
+  - "pymatting"
+  - "timm"
+  - "colour-science"
+  - "blend_modes"
+  - "huggingface_hub>=0.23.4"
+  - "loguru"
+  - "khatt>=0.4.0"
+  - "segment-anything"
+  - "piexif"
+  - "dill"
+  - "color-matcher"
+  - "mss"
+  - "clip-interrogator>=0.6.0"
+  - "lark"
+  - "onnxruntime"
+  - "fairscale"
+  - "pycocoevalcap"
+  - "pycocotools"
+  - "qrcode[pil]"
+  - "pytorch-lightning"
+  - "omegaconf"
+  - "boto3"
+  - "imageio-ffmpeg"
+  - "librosa"
+  - "rembg"
+  - "ray>=2.48.0"
+  - "xfuser>=0.4.4,<0.5"
+  - "kernels"
+  - "hf_transfer"
+  - "pytest"
+comfyui_extra_pip_packages: []
+
+# ComfyUI Quadlet instances (primary + optional per-GPU workers)
+comfyui_instances:
+  - name: "primary"
+    https_port: 8188
+    internal_port: 18188
+    hip_visible_devices: "0,1"
+    memory_high: "88G"
+    memory_max: "96G"
+    enable_manager: true
+    in_memory_db: false
+    enabled: true
+
+# Firewall & Apache httpd reverse proxy
+comfyui_configure_firewall: true
+comfyui_httpd_enabled: true
+comfyui_httpd_server_name: "ai.local.example.com"
+comfyui_httpd_ssl_cert_path: "/etc/letsencrypt/live/ai/fullchain.pem"
+comfyui_httpd_ssl_key_path: "/etc/letsencrypt/live/ai/privkey.pem"
+comfyui_httpd_proxy_timeout: 3600

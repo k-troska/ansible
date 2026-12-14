@@ -1,0 +1,4 @@
+# Managed by Ansible (comfyui role)
+{% for pkg in (comfyui_node_pip_packages + comfyui_extra_pip_packages) | unique %}
+{{ pkg }}
+{% endfor %}

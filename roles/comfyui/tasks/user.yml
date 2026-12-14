@@ -1,0 +1,72 @@
+---
+- name: Ensure Podman base packages are installed
+  ansible.builtin.include_role:
+    name: podman
+    tasks_from: base.yml
+
+- name: Ensure rootless Podman user {{ comfyui_user }} is configured
+  ansible.builtin.include_role:
+    name: podman
+    tasks_from: setup_rootless_user.yml
+  vars:
+    podman_rootless_user: "{{ comfyui_user }}"
+    podman_rootless_group: "{{ comfyui_group }}"
+    podman_rootless_home: "{{ comfyui_home }}"
+
+- name: Ensure ComfyUI base and cache directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ comfyui_user }}"
+    group: "{{ comfyui_group }}"
+    mode: '0755'
+  loop:
+    - "{{ comfyui_data_root }}"
+    - "{{ comfyui_app_dir }}"
+    - "{{ comfyui_models_dir }}"
+    - "{{ comfyui_models_dir }}/checkpoints"
+    - "{{ comfyui_models_dir }}/diffusion_models"
+    - "{{ comfyui_models_dir }}/loras"
+    - "{{ comfyui_models_dir }}/vae"
+    - "{{ comfyui_models_dir }}/text_encoders"
+    - "{{ comfyui_models_dir }}/clip_vision"
+    - "{{ comfyui_models_dir }}/upscale_models"
+    - "{{ comfyui_models_dir }}/controlnet"
+    - "{{ comfyui_models_dir }}/embeddings"
+    - "{{ comfyui_custom_nodes_dir }}"
+    - "{{ comfyui_cache_dir }}"
+    - "{{ comfyui_cache_dir }}/triton"
+    - "{{ comfyui_cache_dir }}/inductor"
+    - "{{ comfyui_cache_dir }}/miopen"
+    - "{{ comfyui_cache_dir }}/xdg"
+    - "{{ comfyui_cache_dir }}/huggingface"
+    - "{{ comfyui_cache_dir }}/matplotlib"
+    - "{{ comfyui_cache_dir }}/mesa"
+    - "{{ comfyui_podman_tmpdir }}"
+
+- name: Ensure per-instance output, temp, and user directories exist
+  ansible.builtin.file:
+    path: "{{ item.0 }}{{ '_' ~ item.1.name if item.1.name != 'primary' else '' }}"
+    state: directory
+    owner: "{{ comfyui_user }}"
+    group: "{{ comfyui_group }}"
+    mode: '0755'
+  loop: "{{ [comfyui_output_dir, comfyui_temp_dir, comfyui_user_dir] | product(comfyui_instances) | list }}"
+  loop_control:
+    label: "{{ item.0 }} ({{ item.1.name }})"
+
+- name: Ensure primary ComfyUI-Manager config directory exists
+  ansible.builtin.file:
+    path: "{{ comfyui_user_dir }}/__manager"
+    state: directory
+    owner: "{{ comfyui_user }}"
+    group: "{{ comfyui_group }}"
+    mode: '0755'
+
+- name: Ensure ComfyUI image build directory exists
+  ansible.builtin.file:
+    path: "{{ comfyui_build_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'

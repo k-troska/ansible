@@ -1,0 +1,43 @@
+---
+- name: Install git for ComfyUI and custom node checkouts
+  ansible.builtin.package:
+    name: git
+    state: present
+
+- name: Clone or update ComfyUI repository
+  ansible.builtin.git:
+    repo: "{{ comfyui_repo }}"
+    dest: "{{ comfyui_app_dir }}"
+    version: "{{ comfyui_version }}"
+    force: false
+  become: true
+  become_user: "{{ comfyui_user }}"
+
+- name: Clone or update declarative ComfyUI custom nodes
+  ansible.builtin.git:
+    repo: "{{ item.repo }}"
+    dest: "{{ comfyui_custom_nodes_dir }}/{{ item.name }}"
+    version: "{{ item.version | default('HEAD') }}"
+    force: false
+  loop: "{{ comfyui_custom_nodes }}"
+  loop_control:
+    label: "{{ item.name }}"
+  become: true
+  become_user: "{{ comfyui_user }}"
+  when: (comfyui_custom_nodes | length) > 0
+
+- name: Deploy extra_model_paths.yaml into ComfyUI app directory
+  ansible.builtin.template:
+    src: extra_model_paths.yaml.j2
+    dest: "{{ comfyui_app_dir }}/extra_model_paths.yaml"
+    owner: "{{ comfyui_user }}"
+    group: "{{ comfyui_group }}"
+    mode: '0644'
+
+- name: Enforce hardened ComfyUI-Manager configuration
+  ansible.builtin.template:
+    src: manager-config.ini.j2
+    dest: "{{ comfyui_user_dir }}/__manager/config.ini"
+    owner: "{{ comfyui_user }}"
+    group: "{{ comfyui_group }}"
+    mode: '0644'

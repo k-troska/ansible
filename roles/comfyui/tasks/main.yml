@@ -1,0 +1,20 @@
+---
+- name: Configure rootless Podman user and storage directories for ComfyUI
+  ansible.builtin.include_tasks: user.yml
+
+- name: Clone ComfyUI, custom nodes, and deploy configuration files
+  ansible.builtin.include_tasks: source.yml
+
+- name: Build ComfyUI ROCm Podman image
+  ansible.builtin.include_tasks: build_image.yml
+
+- name: Deploy ComfyUI rootless Podman Quadlets
+  ansible.builtin.include_tasks: quadlet.yml
+
+- name: Configure firewall ports for ComfyUI HTTPS proxies
+  ansible.builtin.include_tasks: firewall.yml
+  when: comfyui_configure_firewall | bool
+
+- name: Configure Apache httpd reverse proxy for ComfyUI
+  ansible.builtin.include_tasks: httpd.yml
+  when: comfyui_httpd_enabled | bool

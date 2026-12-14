@@ -1,0 +1,50 @@
+# Managed by Ansible (comfyui role)
+{% set log_dir = '${APACHE_LOG_DIR}' if ansible_facts['os_family'] == 'Debian' else '/var/log/httpd' %}
+{% for inst in comfyui_instances %}
+{% if httpd_ssl_ready | bool %}
+Listen {{ inst.https_port | int }} https
+
+<VirtualHost *:{{ inst.https_port | int }}>
+    ServerName {{ comfyui_httpd_server_name }}
+
+    SSLEngine on
+    SSLCertificateFile {{ comfyui_httpd_ssl_cert_path }}
+    SSLCertificateKeyFile {{ comfyui_httpd_ssl_key_path }}
+
+    SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1
+    SSLCipherSuite HIGH:!aNULL:!MD5:!3DES
+
+    ProxyPreserveHost On
+    ProxyRequests Off
+    ProxyTimeout {{ comfyui_httpd_proxy_timeout | int }}
+
+    ProxyPass /ws ws://127.0.0.1:{{ inst.internal_port | int }}/ws
+    ProxyPassReverse /ws ws://127.0.0.1:{{ inst.internal_port | int }}/ws
+
+    ProxyPass / http://127.0.0.1:{{ inst.internal_port | int }}/
+    ProxyPassReverse / http://127.0.0.1:{{ inst.internal_port | int }}/
+
+    ErrorLog {{ log_dir }}/comfyui-{{ inst.name }}-ssl-error.log
+    CustomLog {{ log_dir }}/comfyui-{{ inst.name }}-ssl-access.log combined
+</VirtualHost>
+{% else %}
+Listen {{ inst.https_port | int }}
+
+<VirtualHost *:{{ inst.https_port | int }}>
+    ServerName {{ comfyui_httpd_server_name }}
+
+    ProxyPreserveHost On
+    ProxyRequests Off
+    ProxyTimeout {{ comfyui_httpd_proxy_timeout | int }}
+
+    ProxyPass /ws ws://127.0.0.1:{{ inst.internal_port | int }}/ws
+    ProxyPassReverse /ws ws://127.0.0.1:{{ inst.internal_port | int }}/ws
+
+    ProxyPass / http://127.0.0.1:{{ inst.internal_port | int }}/
+    ProxyPassReverse / http://127.0.0.1:{{ inst.internal_port | int }}/
+
+    ErrorLog {{ log_dir }}/comfyui-{{ inst.name }}-error.log
+    CustomLog {{ log_dir }}/comfyui-{{ inst.name }}-access.log combined
+</VirtualHost>
+{% endif %}
+{% endfor %}

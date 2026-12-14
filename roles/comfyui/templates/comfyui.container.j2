@@ -1,0 +1,36 @@
+[Unit]
+Description=ComfyUI Podman Quadlet ({{ item.name }}, HTTPS :{{ item.https_port }})
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor={{ comfyui_data_root }}
+
+[Container]
+Image={{ comfyui_image_repo }}:latest
+ContainerName=comfyui-{{ item.name }}
+SecurityLabelDisable=true
+AddDevice=/dev/kfd
+AddDevice=/dev/dri
+GroupAdd=keep-groups
+AddHost=host.containers.internal:host-gateway
+PodmanArgs=--ipc=host --init --oom-score-adj=1000 --ulimit nofile=65536:65536 --memory={{ item.memory_max | lower }} --memory-reservation={{ item.memory_high | lower }}
+PublishPort=127.0.0.1:{{ item.internal_port }}:8188
+Environment=HIP_VISIBLE_DEVICES={{ item.hip_visible_devices }}
+Volume={{ comfyui_app_dir }}:/comfyui/app:rw
+Volume={{ comfyui_models_dir }}:/comfyui/models:rw
+Volume={{ comfyui_custom_nodes_dir }}:/comfyui/app/custom_nodes:rw
+Volume={{ comfyui_cache_dir }}:/cache:rw
+Volume={{ comfyui_output_dir ~ ('_' ~ item.name if item.name != 'primary' else '') }}:/comfyui/output:rw
+Volume={{ comfyui_temp_dir ~ ('_' ~ item.name if item.name != 'primary' else '') }}:/comfyui/temp:rw
+Volume={{ comfyui_user_dir ~ ('_' ~ item.name if item.name != 'primary' else '') }}:/comfyui/user:rw
+Exec=--listen 0.0.0.0 --port 8188 --output-directory /comfyui/output --temp-directory /comfyui/temp --user-directory /comfyui/user --extra-model-paths-config /comfyui/app/extra_model_paths.yaml{% if item.in_memory_db | default(false) | bool %} --database-url sqlite:///:memory:{% endif %}{% if item.enable_manager | default(false) | bool %} --enable-manager{% endif %} --fp16-intermediates --fast-disk --reserve-vram 0
+
+[Service]
+Restart=always
+RestartSec=5s
+TimeoutStopSec=45
+MemoryHigh={{ item.memory_high }}
+MemoryMax={{ item.memory_max }}
+LimitNOFILE=65536
+
+[Install]
+WantedBy=default.target
