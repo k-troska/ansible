@@ -23,3 +23,11 @@ linux_gpu_power_cap_enabled: true
 linux_gpu_power_cap_service_name: "gpu-power-cap.service"
 linux_gpu_power_cap_pci_device_id: "0x7551"
 linux_gpu_power_cap_microwatts: 210000000
+
+# Default system editor on RedHat-family hosts (replaces nano-default-editor)
+linux_default_editor_enabled: true
+linux_default_editor_package: "vim-default-editor"
+
+# Disable swap automatically on hosts with more than 32 GiB RAM (32 GiB hosts keep swap)
+linux_disable_swap_over_ram_enabled: true
+linux_disable_swap_min_ram_mb: 32768

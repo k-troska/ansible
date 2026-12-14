@@ -8,3 +8,15 @@
 - name: Manage GPU power cap systemd unit when target PCI GPU is detected
   ansible.builtin.include_tasks: gpu_power_cap.yml
   when: linux_gpu_power_cap_enabled | bool
+
+- name: Configure default system editor (RedHat-family only)
+  ansible.builtin.include_tasks: editor.yml
+  when:
+    - linux_default_editor_enabled | bool
+    - ansible_facts['os_family'] == 'RedHat'
+
+- name: Disable swap on hosts with > 32 GiB RAM
+  ansible.builtin.include_tasks: swap.yml
+  when:
+    - linux_disable_swap_over_ram_enabled | bool
+    - (ansible_facts['memtotal_mb'] | default(0) | int) > (linux_disable_swap_min_ram_mb | int)

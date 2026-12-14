@@ -1,0 +1,32 @@
+---
+- name: Disable zram-generator via empty override on hosts with > 32 GiB RAM
+  ansible.builtin.copy:
+    content: "# Swap disabled by Ansible (linux role) on hosts with > 32 GiB RAM\n"
+    dest: /etc/systemd/zram-generator.conf
+    owner: root
+    group: root
+    mode: '0644'
+  register: linux_zram_override
+
+- name: Reload systemd daemon after disabling zram-generator
+  ansible.builtin.systemd:
+    daemon_reload: true
+  when: linux_zram_override is changed
+
+- name: Comment out swap entries in /etc/fstab
+  ansible.builtin.replace:
+    path: /etc/fstab
+    regexp: '^([^#\s]+\s+\S+\s+swap\s+.*)$'
+    replace: '# \1 # disabled by Ansible (linux role)'
+
+- name: Check active swap devices
+  ansible.builtin.command: swapon --show --noheadings
+  register: linux_active_swap
+  check_mode: false
+  changed_when: false
+  failed_when: false
+
+- name: Disable active swap devices immediately
+  ansible.builtin.command: swapoff -a
+  changed_when: true
+  when: (linux_active_swap.stdout | default('') | trim | length) > 0
