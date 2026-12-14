@@ -1,0 +1,10 @@
+---
+httpd_service_name: "{{ 'apache2' if ansible_facts['os_family'] == 'Debian' else 'httpd' }}"
+httpd_conf_dir: "{{ '/etc/apache2/sites-available' if ansible_facts['os_family'] == 'Debian' else '/etc/httpd/conf.d' }}"
+httpd_ssl_cert_dir: "/etc/letsencrypt/live"
+httpd_enable_ssl: true
+httpd_enable_proxy: true
+
+httpd_server_vhost_enabled: true
+httpd_server_name: "server.local.example.com"
+httpd_server_ssl_cert_name: "server"

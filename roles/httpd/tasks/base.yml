@@ -1,0 +1,49 @@
+---
+- name: Install Apache httpd packages
+  when: not (_httpd_base_configured | default(false) | bool)
+  block:
+    - name: Install Apache httpd package on RedHat-family systems
+      ansible.builtin.dnf:
+        name: httpd
+        state: present
+      when: ansible_facts['os_family'] == 'RedHat'
+
+    - name: Install Apache2 package on Debian-family systems
+      ansible.builtin.apt:
+        name: apache2
+        state: present
+      when: ansible_facts['os_family'] == 'Debian'
+
+    - name: Mark Apache httpd base package installation complete
+      ansible.builtin.set_fact:
+        _httpd_base_configured: true
+
+- name: Configure SELinux httpd_can_network_connect for reverse proxies
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - httpd_enable_proxy | default(true) | bool
+    - not (_httpd_proxy_sebool_configured | default(false) | bool)
+  block:
+    - name: Check whether SELinux is enabled on RedHat-family systems
+      ansible.builtin.command: selinuxenabled
+      register: _httpd_selinux_enabled
+      check_mode: false
+      changed_when: false
+      failed_when: false
+
+    - name: Check SELinux httpd_can_network_connect boolean
+      ansible.builtin.command: getsebool httpd_can_network_connect
+      register: _httpd_sebool
+      check_mode: false
+      changed_when: false
+      when: _httpd_selinux_enabled.rc == 0
+
+    - name: Enable SELinux httpd_can_network_connect for Apache reverse proxy
+      ansible.builtin.command: setsebool -P httpd_can_network_connect 1
+      when:
+        - _httpd_selinux_enabled.rc == 0
+        - "'--> on' not in (_httpd_sebool.stdout | default(''))"
+
+    - name: Mark SELinux proxy boolean configuration complete
+      ansible.builtin.set_fact:
+        _httpd_proxy_sebool_configured: true

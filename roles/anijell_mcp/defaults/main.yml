@@ -50,9 +50,6 @@ anijell_mcp_service_state: "started"
 # Apache httpd reverse proxy integration (mounts /mcp inside the Anijell VirtualHost)
 anijell_mcp_httpd_enabled: true
 anijell_mcp_server_name: "anijell.local.example.com"
-anijell_mcp_httpd_conf_dir: "{{ '/etc/apache2/sites-available' if ansible_facts['os_family'] == 'Debian' else '/etc/httpd/conf.d' }}"
-anijell_mcp_httpd_include_dir: "{{ anijell_mcp_httpd_conf_dir }}/anijell.d"
-anijell_mcp_httpd_snippet_path: "{{ anijell_mcp_httpd_include_dir }}/mcp.conf"
 anijell_mcp_httpd_proxy_timeout: 3600
 
 # DNS rebinding protection (must include the Apache VirtualHost domain when ProxyPreserveHost On is used)

@@ -21,6 +21,5 @@ transmission_watch_dir: "{{ transmission_base_dir }}/watch"
 transmission_configure_firewall: true
 transmission_httpd_enabled: true
 transmission_httpd_server_name: "transmission.local.example.com"
-transmission_httpd_conf_dir: "{{ '/etc/apache2/sites-available' if ansible_facts['os_family'] == 'Debian' else '/etc/httpd/conf.d' }}"
 transmission_httpd_ssl_cert_path: "/etc/letsencrypt/live/transmission/fullchain.pem"
 transmission_httpd_ssl_key_path: "/etc/letsencrypt/live/transmission/privkey.pem"

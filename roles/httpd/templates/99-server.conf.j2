@@ -1,0 +1,28 @@
+# Managed by Ansible (httpd role)
+
+<VirtualHost *:80>
+    ServerName {{ httpd_server_name }}
+
+    RewriteEngine On
+    RewriteCond %{HTTPS} off
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+</VirtualHost>
+
+<VirtualHost *:443>
+    ServerName {{ httpd_server_name }}
+    DocumentRoot /var/www/html
+
+    SSLEngine on
+    SSLCertificateFile {{ httpd_vhost_ssl_cert_path }}
+    SSLCertificateKeyFile {{ httpd_vhost_ssl_key_path }}
+
+    # Security protocols & ciphers
+    SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1
+    SSLCipherSuite HIGH:!aNULL:!MD5:!3DES
+
+    <Directory /var/www/html>
+        Options -Indexes +FollowSymLinks
+        AllowOverride None
+        Require all granted
+    </Directory>
+</VirtualHost>

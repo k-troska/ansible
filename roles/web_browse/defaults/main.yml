@@ -43,7 +43,6 @@ web_browse_dns_probe_host: "example.com"
 # Apache httpd reverse proxy
 web_browse_httpd_enabled: false
 web_browse_httpd_server_name: "browse.local.example.com"
-web_browse_httpd_conf_dir: "{{ '/etc/apache2/sites-available' if ansible_facts['os_family'] == 'Debian' else '/etc/httpd/conf.d' }}"
 web_browse_httpd_ssl_cert_path: "/etc/letsencrypt/live/browse/fullchain.pem"
 web_browse_httpd_ssl_key_path: "/etc/letsencrypt/live/browse/privkey.pem"
 web_browse_httpd_mcp_proxy_timeout: 300

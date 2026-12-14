@@ -136,7 +136,6 @@ anijell_service_state: "started"
 # Apache httpd integration
 anijell_httpd_enabled: false
 anijell_httpd_server_name: "anijell.local.example.com"
-anijell_httpd_conf_dir: "{{ '/etc/apache2/sites-available' if ansible_facts['os_family'] == 'Debian' else '/etc/httpd/conf.d' }}"
 anijell_httpd_ssl_cert_path: "/etc/letsencrypt/live/anijell/fullchain.pem"
 anijell_httpd_ssl_key_path: "/etc/letsencrypt/live/anijell/privkey.pem"
 

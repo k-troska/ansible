@@ -76,6 +76,5 @@ solar_hub_log_level: "info"
 # Apache httpd reverse proxy
 solar_hub_httpd_enabled: false
 solar_hub_httpd_server_name: "solar.local.example.com"
-solar_hub_httpd_conf_dir: "{{ '/etc/apache2/sites-available' if ansible_facts['os_family'] == 'Debian' else '/etc/httpd/conf.d' }}"
 solar_hub_httpd_ssl_cert_path: "/etc/letsencrypt/live/solar/fullchain.pem"
 solar_hub_httpd_ssl_key_path: "/etc/letsencrypt/live/solar/privkey.pem"

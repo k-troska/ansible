@@ -8,8 +8,3 @@
     name: "{{ solar_hub_service_name }}.service"
     state: restarted
   when: solar_hub_service_state == 'started'
-
-- name: Reload httpd
-  ansible.builtin.service:
-    name: "{{ 'apache2' if ansible_facts['os_family'] == 'Debian' else 'httpd' }}"
-    state: reloaded

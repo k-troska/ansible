@@ -1,0 +1,156 @@
+---
+- name: Validate httpd deploy_vhost inputs
+  ansible.builtin.assert:
+    that:
+      - httpd_vhost_name is defined and (httpd_vhost_name | length > 0)
+      - httpd_vhost_template is defined and (httpd_vhost_template | length > 0)
+      - (httpd_vhost_ssl_mode | default('optional')) in ['optional', 'skip', 'require']
+    fail_msg: >-
+      httpd/deploy_vhost.yml requires httpd_vhost_name, httpd_vhost_template,
+      and httpd_vhost_ssl_mode in ['optional', 'skip', 'require'].
+
+- name: Ensure Apache base packages and SELinux proxy settings are configured
+  ansible.builtin.include_tasks: base.yml
+  vars:
+    httpd_enable_proxy: "{{ httpd_vhost_enable_proxy | default(true) }}"
+
+- name: Check if SSL certificate exists for vhost {{ httpd_vhost_name }}
+  ansible.builtin.stat:
+    path: "{{ httpd_vhost_ssl_cert_path }}"
+  register: _httpd_vhost_cert_stat
+  when: (httpd_vhost_ssl_cert_path | default('') | length) > 0
+
+- name: Check if SSL private key exists for vhost {{ httpd_vhost_name }}
+  ansible.builtin.stat:
+    path: "{{ httpd_vhost_ssl_key_path }}"
+  register: _httpd_vhost_key_stat
+  when: (httpd_vhost_ssl_key_path | default('') | length) > 0
+
+- name: Recompute Apache SSL readiness fact for vhost {{ httpd_vhost_name }}
+  ansible.builtin.set_fact:
+    httpd_ssl_ready: >-
+      {{
+        ((httpd_vhost_ssl_cert_path | default('') | length) > 0)
+        and ((httpd_vhost_ssl_key_path | default('') | length) > 0)
+        and (_httpd_vhost_cert_stat.stat.exists | default(false))
+        and (_httpd_vhost_key_stat.stat.exists | default(false))
+      }}
+
+- name: Fail if SSL is required but certificate or key is missing for {{ httpd_vhost_name }}
+  ansible.builtin.fail:
+    msg: >-
+      Required SSL certificate or key missing for {{ httpd_vhost_name }}:
+      cert={{ httpd_vhost_ssl_cert_path | default('') }},
+      key={{ httpd_vhost_ssl_key_path | default('') }}.
+  when:
+    - not (httpd_ssl_ready | bool)
+    - (httpd_vhost_ssl_mode | default('optional')) == 'require'
+
+- name: Deploy Apache virtual host {{ httpd_vhost_name }}
+  when: (httpd_ssl_ready | bool) or ((httpd_vhost_ssl_mode | default('optional')) != 'skip')
+  block:
+    - name: Ensure Apache SSL support and fallback certificate exist
+      ansible.builtin.include_tasks: ssl.yml
+      when: httpd_ssl_ready | bool
+
+    - name: Allow non-standard Apache listen ports in SELinux (RedHat-family)
+      when:
+        - ansible_facts['os_family'] == 'RedHat'
+        - (httpd_vhost_listen_ports | default([]) | length) > 0
+      block:
+        - name: Check whether SELinux is enabled before managing http_port_t
+          ansible.builtin.command: selinuxenabled
+          register: _httpd_ports_selinux
+          check_mode: false
+          changed_when: false
+          failed_when: false
+
+        - name: Install policycoreutils-python-utils for semanage port
+          ansible.builtin.dnf:
+            name: policycoreutils-python-utils
+            state: present
+          when: _httpd_ports_selinux.rc == 0
+
+        - name: Query current SELinux port mappings
+          ansible.builtin.command: semanage port -l
+          register: _httpd_semanage_ports
+          check_mode: false
+          changed_when: false
+          when: _httpd_ports_selinux.rc == 0
+
+        - name: Register non-standard listen ports as SELinux http_port_t
+          ansible.builtin.command: "semanage port -a -t http_port_t -p tcp {{ item }}"
+          loop: "{{ httpd_vhost_listen_ports | default([]) }}"
+          when:
+            - _httpd_ports_selinux.rc == 0
+            - item | string not in ((_httpd_semanage_ports.stdout_lines | default([]) | select('match', '^http_port_t\\s+tcp\\s+') | list | join(' ')) | regex_findall('\\b\\d+\\b'))
+
+    - name: Compute required Debian Apache2 modules for {{ httpd_vhost_name }}
+      ansible.builtin.set_fact:
+        _httpd_debian_modules: >-
+          {{
+            (
+              (['proxy', 'proxy_http'] if (httpd_vhost_enable_proxy | default(true) | bool) else [])
+              + (httpd_vhost_debian_modules | default([]))
+              + (['ssl', 'rewrite'] if (httpd_ssl_ready | bool) else [])
+            ) | unique
+          }}
+      when: ansible_facts['os_family'] == 'Debian'
+
+    - name: Probe enabled Debian Apache2 modules for {{ httpd_vhost_name }}
+      ansible.builtin.command: "a2query -m {{ item }}"
+      loop: "{{ _httpd_debian_modules | default([]) }}"
+      register: _httpd_a2query
+      check_mode: false
+      changed_when: false
+      failed_when: false
+      when: ansible_facts['os_family'] == 'Debian'
+
+    - name: Enable missing Debian Apache2 modules for {{ httpd_vhost_name }}
+      ansible.builtin.command: "a2enmod {{ item.item }}"
+      loop: "{{ _httpd_a2query.results | default([]) }}"
+      when:
+        - ansible_facts['os_family'] == 'Debian'
+        - item.rc is defined
+        - item.rc != 0
+      notify: Reload httpd
+
+    - name: Ensure optional Apache drop-in include directory exists for {{ httpd_vhost_name }}
+      ansible.builtin.file:
+        path: "{{ httpd_vhost_include_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+        setype: "{{ 'httpd_config_t' if ansible_facts['os_family'] == 'RedHat' else omit }}"
+      when: (httpd_vhost_include_dir | default('') | length) > 0
+
+    - name: Deploy Apache virtual host configuration for {{ httpd_vhost_name }}
+      ansible.builtin.template:
+        src: "{{ httpd_vhost_template }}"
+        dest: "{{ httpd_conf_dir }}/{{ httpd_vhost_name }}.conf"
+        owner: root
+        group: root
+        mode: '0644'
+        setype: "{{ 'httpd_config_t' if ansible_facts['os_family'] == 'RedHat' else omit }}"
+      notify: Reload httpd
+
+    - name: Enable Apache2 site {{ httpd_vhost_name }} on Debian-family systems
+      ansible.builtin.command: "a2ensite {{ httpd_vhost_name }}.conf"
+      args:
+        creates: "/etc/apache2/sites-enabled/{{ httpd_vhost_name }}.conf"
+      notify: Reload httpd
+      when: ansible_facts['os_family'] == 'Debian'
+
+    - name: Test Apache configuration syntax
+      ansible.builtin.command: apachectl configtest
+      changed_when: false
+
+    - name: Flush handlers before ensuring httpd service state
+      ansible.builtin.meta: flush_handlers
+
+    - name: Ensure httpd service is running and enabled
+      ansible.builtin.service:
+        name: "{{ httpd_service_name }}"
+        state: started
+        enabled: true

@@ -1,6 +1,6 @@
 # Managed by Ansible (transmission role)
 {% set log_dir = '${APACHE_LOG_DIR}' if ansible_facts['os_family'] == 'Debian' else '/var/log/httpd' %}
-{% if transmission_httpd_ssl_ready | bool %}
+{% if httpd_ssl_ready | bool %}
 <VirtualHost *:80>
     ServerName {{ transmission_httpd_server_name }}
 

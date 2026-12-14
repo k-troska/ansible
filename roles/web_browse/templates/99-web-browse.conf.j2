@@ -1,6 +1,6 @@
 # Managed by Ansible (web_browse role)
 {% set log_dir = '${APACHE_LOG_DIR}' if ansible_facts['os_family'] == 'Debian' else '/var/log/httpd' %}
-{% if web_browse_httpd_ssl_ready | bool %}
+{% if httpd_ssl_ready | bool %}
 <VirtualHost *:80>
     ServerName {{ web_browse_httpd_server_name }}
 
@@ -21,7 +21,7 @@
 
     ProxyPreserveHost On
     ProxyRequests Off
-    IncludeOptional {{ web_browse_httpd_conf_dir }}/web-browse.d/*.conf
+    IncludeOptional {{ httpd_conf_dir }}/web-browse.d/*.conf
 
     RedirectMatch 301 ^{{ web_browse_searxng_subpath }}$ {{ web_browse_searxng_subpath }}/
     ProxyPass {{ web_browse_searxng_subpath }}/ http://{{ web_browse_searxng_bind_address }}:{{ web_browse_searxng_port | int }}/
@@ -49,7 +49,7 @@
 
     ProxyPreserveHost On
     ProxyRequests Off
-    IncludeOptional {{ web_browse_httpd_conf_dir }}/web-browse.d/*.conf
+    IncludeOptional {{ httpd_conf_dir }}/web-browse.d/*.conf
 
     RedirectMatch 301 ^{{ web_browse_searxng_subpath }}$ {{ web_browse_searxng_subpath }}/
     ProxyPass {{ web_browse_searxng_subpath }}/ http://{{ web_browse_searxng_bind_address }}:{{ web_browse_searxng_port | int }}/

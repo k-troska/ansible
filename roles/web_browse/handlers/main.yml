@@ -15,11 +15,6 @@
     state: restarted
   when: web_browse_service_state == 'started'
 
-- name: Reload httpd
-  ansible.builtin.service:
-    name: "{{ 'apache2' if ansible_facts['os_family'] == 'Debian' else 'httpd' }}"
-    state: reloaded
-
 - name: Restart web-browse DNS probe timer
   ansible.builtin.systemd:
     name: web-browse-dns-probe.timer

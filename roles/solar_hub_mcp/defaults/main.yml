@@ -37,9 +37,6 @@ solar_hub_mcp_dev_max_rows: 500
 
 solar_hub_mcp_httpd_enabled: true
 solar_hub_mcp_server_name: "solar.local.example.com"
-solar_hub_mcp_httpd_conf_dir: "{{ '/etc/apache2/sites-available' if ansible_facts['os_family'] == 'Debian' else '/etc/httpd/conf.d' }}"
-solar_hub_mcp_httpd_include_dir: "{{ solar_hub_mcp_httpd_conf_dir }}/solar-hub.d"
-solar_hub_mcp_httpd_snippet_path: "{{ solar_hub_mcp_httpd_include_dir }}/mcp.conf"
 solar_hub_mcp_httpd_proxy_timeout: 3600
 
 solar_hub_mcp_enable_dns_rebinding_protection: true

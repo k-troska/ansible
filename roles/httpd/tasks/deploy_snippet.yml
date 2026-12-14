@@ -1,0 +1,47 @@
+---
+- name: Validate httpd deploy_snippet inputs
+  ansible.builtin.assert:
+    that:
+      - httpd_snippet_dir is defined and (httpd_snippet_dir | length > 0)
+      - httpd_snippet_name is defined and (httpd_snippet_name | length > 0)
+      - httpd_snippet_template is defined and (httpd_snippet_template | length > 0)
+    fail_msg: >-
+      httpd/deploy_snippet.yml requires httpd_snippet_dir, httpd_snippet_name,
+      and httpd_snippet_template.
+
+- name: Ensure Apache base packages and SELinux proxy settings are configured
+  ansible.builtin.include_tasks: base.yml
+  vars:
+    httpd_enable_proxy: true
+
+- name: Ensure Apache drop-in snippet directory exists
+  ansible.builtin.file:
+    path: "{{ httpd_snippet_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+    setype: "{{ 'httpd_config_t' if ansible_facts['os_family'] == 'RedHat' else omit }}"
+
+- name: Deploy Apache drop-in snippet {{ httpd_snippet_name }}.conf
+  ansible.builtin.template:
+    src: "{{ httpd_snippet_template }}"
+    dest: "{{ httpd_snippet_dir }}/{{ httpd_snippet_name }}.conf"
+    owner: root
+    group: root
+    mode: '0644'
+    setype: "{{ 'httpd_config_t' if ansible_facts['os_family'] == 'RedHat' else omit }}"
+  notify: Reload httpd
+
+- name: Test Apache configuration syntax
+  ansible.builtin.command: apachectl configtest
+  changed_when: false
+
+- name: Flush handlers before ensuring httpd service state
+  ansible.builtin.meta: flush_handlers
+
+- name: Ensure httpd service is running and enabled
+  ansible.builtin.service:
+    name: "{{ httpd_service_name }}"
+    state: started
+    enabled: true

@@ -1,6 +1,6 @@
 # Managed by Ansible (solar_hub role)
 {% set log_dir = '${APACHE_LOG_DIR}' if ansible_facts['os_family'] == 'Debian' else '/var/log/httpd' %}
-{% if solar_hub_httpd_ssl_ready | bool %}
+{% if httpd_ssl_ready | bool %}
 <VirtualHost *:80>
     ServerName {{ solar_hub_httpd_server_name }}
 
@@ -21,7 +21,7 @@
 
     ProxyPreserveHost On
     ProxyRequests Off
-    IncludeOptional {{ solar_hub_httpd_conf_dir }}/solar-hub.d/*.conf
+    IncludeOptional {{ httpd_conf_dir }}/solar-hub.d/*.conf
 
     ProxyPass / http://{{ solar_hub_bind_address }}:{{ solar_hub_port }}/
     ProxyPassReverse / http://{{ solar_hub_bind_address }}:{{ solar_hub_port }}/
@@ -35,7 +35,7 @@
 
     ProxyPreserveHost On
     ProxyRequests Off
-    IncludeOptional {{ solar_hub_httpd_conf_dir }}/solar-hub.d/*.conf
+    IncludeOptional {{ httpd_conf_dir }}/solar-hub.d/*.conf
 
     ProxyPass / http://{{ solar_hub_bind_address }}:{{ solar_hub_port }}/
     ProxyPassReverse / http://{{ solar_hub_bind_address }}:{{ solar_hub_port }}/
