@@ -22,7 +22,7 @@
       register: _llama_swap_rocm_exists
       check_mode: false
       changed_when: false
-      failed_when: false
+      failed_when: (_llama_swap_rocm_exists.rc is not defined) or (_llama_swap_rocm_exists.rc not in [0, 1])
 
     - name: Build base ROCm llama-server image
       ansible.builtin.command:
@@ -68,7 +68,7 @@
       register: _llama_swap_vulkan_exists
       check_mode: false
       changed_when: false
-      failed_when: false
+      failed_when: (_llama_swap_vulkan_exists.rc is not defined) or (_llama_swap_vulkan_exists.rc not in [0, 1])
 
     - name: Build base Vulkan llama-server image
       ansible.builtin.command:

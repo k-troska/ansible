@@ -33,7 +33,7 @@
   register: _comfyui_image_exists
   check_mode: false
   changed_when: false
-  failed_when: false
+  failed_when: (_comfyui_image_exists.rc is not defined) or (_comfyui_image_exists.rc not in [0, 1])
 
 - name: Tag rollback image before rebuilding ComfyUI ROCm image
   ansible.builtin.command: "podman tag {{ comfyui_image_repo }}:latest {{ comfyui_image_repo }}:pre-rebuild"
