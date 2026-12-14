@@ -8,17 +8,32 @@
   roles:
     - role: linux
 
+- name: Configure host firewall
+  hosts: firewall
+  become: true
+  gather_facts: true
+  tags:
+    - firewall
+  roles:
+    - role: firewall
+
 - name: Setup and manage Let's Encrypt certificates via OVH DNS
   hosts: cert_servers
   become: true
   gather_facts: true
+  tags:
+    - cert_manager
   roles:
     - role: cert_manager
-      tags:
-        - cert_manager
-    - role: libreswan
-      tags:
-        - libreswan
+
+- name: Configure Apache httpd base and default host vhost
+  hosts: httpd
+  become: true
+  gather_facts: true
+  tags:
+    - httpd
+  roles:
+    - role: httpd
 
 - name: Manage dynamic DNS records
   hosts: ddns
@@ -29,6 +44,15 @@
   roles:
     - role: ddns
 
+- name: Configure Libreswan IKEv2 VPN and router pinhole keeper
+  hosts: libreswan
+  become: true
+  gather_facts: true
+  tags:
+    - libreswan
+  roles:
+    - role: libreswan
+
 - name: Install and configure PostgreSQL server
   hosts: postgresql
   become: true
@@ -37,6 +61,15 @@
     - postgresql
   roles:
     - role: postgresql
+
+- name: Configure Nextcloud Apache httpd virtual host
+  hosts: nextcloud
+  become: true
+  gather_facts: true
+  tags:
+    - nextcloud
+  roles:
+    - role: nextcloud
 
 - name: Install and configure Jellyfin media server
   hosts: jellyfin
@@ -100,3 +133,21 @@
     - web_browse
   roles:
     - role: web_browse
+
+- name: Install and configure rootless llama-swap model router
+  hosts: llama_swap
+  become: true
+  gather_facts: true
+  tags:
+    - llama_swap
+  roles:
+    - role: llama_swap
+
+- name: Install and configure rootless ComfyUI Quadlets
+  hosts: comfyui
+  become: true
+  gather_facts: true
+  tags:
+    - comfyui
+  roles:
+    - role: comfyui

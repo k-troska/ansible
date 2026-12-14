@@ -23,49 +23,26 @@ Ansible-powered automation for issuing, renewing, and distributing Let's Encrypt
 ├── (inventory lives in the sibling private repo `../ansible-inventory/`:
 │   inventory/hosts.ini + inventory/group_vars/ incl. all/vault.yml)
 ├── roles/
-│   └── cert_manager/
-│       ├── defaults/main.yml          # Default paths
-│       ├── tasks/                     # Task modular breakdown
-│       │   ├── main.yml               # Entrypoint
-│       │   ├── prerequisites.yml      # Package installation (certbot, dns-ovh, requests)
-│       │   ├── configure_ovh.yml      # Secure /etc/letsencrypt/ovh.ini (mode 0600)
-│       │   ├── deploy_scripts.yml     # iLO 5/6 Redfish deployer (/usr/local/bin/deploy-ilo.py)
-│       │   ├── certificates.yml       # Checks & issues initial certificates
-│       │   ├── configure_httpd.yml    # Deploys SSL virtual hosts for httpd (Nextcloud/Jellyfin)
-│       │   ├── configure_firewall.yml # Configures firewalld/ufw to allow HTTP and HTTPS
-│       │   └── systemd.yml            # Generates & enables systemd service/timer per cert
-│       ├── templates/
-│       │   ├── ovh.ini.j2             # OVH credentials template
-│       │   ├── ilo.conf.j2            # iLO credentials template
-│       │   ├── deploy-ilo.py.j2       # Python Redfish API importer script
-│       │   ├── httpd/                 # Apache SSL virtual host templates
-│       │   │   ├── 99-jellyfin.conf.j2
-│       │   │   ├── 99-nextcloud.conf.j2
-│       │   │   └── 99-server.conf.j2
-│       │   ├── cert-renew.service.j2  # Systemd service template
-│       │   └── cert-renew.timer.j2    # Systemd timer template
-│       └── handlers/main.yml          # Systemd reload & httpd reload handlers
-│   └── ddns/                          # Provider-extensible Dynamic DNS role
-│       ├── defaults/main.yml          # Generic DDNS paths and timer defaults
-│       ├── tasks/                     # Shared lifecycle and provider dispatch
-│       ├── handlers/main.yml          # Systemd daemon reload
-│       └── templates/                 # Generic units and OVH implementation
-│   └── anijell/                       # Anijell anime automation daemon & GPU auto-detection
-│       ├── defaults/main.yml          # Service, encoder, and Apache proxy defaults
-│       ├── files/detect_gpu_encoder.py # NVIDIA/AMD/Intel/FFmpeg auto-detection script
-│       ├── handlers/main.yml          # Systemd and httpd reload handlers
-│       ├── tasks/                     # Discovery, install, GPU detection, config, systemd, httpd
-│       └── templates/                 # config.yaml, anijell.service, 99-anijell.conf
-│   └── anijell_mcp/                   # Standalone Anijell MCP server & Apache /mcp proxy drop-in
-│       ├── defaults/main.yml          # Service, /mcp path, DNS rebinding, and Apache defaults
-│       ├── handlers/main.yml          # Systemd and httpd reload handlers
-│       ├── tasks/                     # Install, configure, systemd, and Apache drop-in tasks
-│       └── templates/                 # config.yaml, anijell-mcp.service, anijell-mcp-apache.conf
-│   └── postgresql/                    # PostgreSQL server & reusable DB/role provisioning
-│   └── jellyfin/                      # Jellyfin server, RPM Fusion, library & API key setup
-│   └── transmission/                  # Transmission Podman Quadlet & Apache proxy
-│   └── linux/                         # Baseline OS settings (system crypto-policy, RedHat-family only)
-├── site.yml                           # Main playbook
+│   ├── linux/                         # Baseline OS (crypto-policy, GPU power cap, vim-default-editor, >32 GiB swap disable)
+│   ├── firewall/                      # Shared firewalld/ufw role (base + allow_ports + trust_podman_subnet)
+│   ├── cert_manager/                  # Let's Encrypt OVH DNS-01 issuance, renewal timers, HP iLO & Supermicro BMC deployers
+│   ├── httpd/                         # Shared Apache httpd role (base, mod_ssl/localhost.crt, SELinux ports, deploy_vhost/snippet)
+│   ├── podman/                        # Shared Podman role (base, pull_image, setup_rootless_user)
+│   ├── ddns/                          # Provider-extensible Dynamic DNS role
+│   ├── libreswan/                     # IKEv2 VPN & Funbox IPv6 pinhole keeper
+│   ├── postgresql/                    # PostgreSQL server & reusable DB/role provisioning
+│   ├── nextcloud/                     # Nextcloud Apache SSL virtual host
+│   ├── jellyfin/                      # Jellyfin server, RPM Fusion, library & API key setup
+│   ├── transmission/                  # Transmission Podman Quadlet & Apache proxy
+│   ├── anijell/                       # Anijell anime automation daemon & GPU auto-detection
+│   ├── anijell_mcp/                   # Standalone Anijell MCP server & Apache /mcp proxy drop-in
+│   ├── solar_hub/                     # Solar Hub Podman Quadlet & Apache proxy
+│   ├── solar_hub_mcp/                 # Solar Hub MCP Podman Quadlet & /mcp drop-in
+│   ├── web_browse/                    # SearXNG + Crawl4AI Podman Quadlets & DNS watchdog
+│   ├── llama_swap/                    # Rootless llama-swap (ROCm/Vulkan Podman, slot-cache, vram-cleanup, HTTPS proxy)
+│   └── comfyui/                       # Rootless ComfyUI ROCm Quadlets & HTTPS/WebSocket proxy
+├── requirements.yml                   # Core-only Ansible Galaxy manifest
+├── site.yml                           # Main playbook (17 plays, one tag per role)
 └── setup-local.sh                     # Bootstraps local Python venv with ansible-core
                                        # (execution runner lives in ../ansible-inventory/run.sh)
 ```
@@ -151,27 +128,19 @@ To decommission DDNS on a host, keep it in `[ddns]` and run the cleanup-only rol
 ```
 This stops and removes both generic and legacy OVH units/files. Removing a host from `[ddns]` alone does not run cleanup.
 
-### 5. Apache `httpd` SSL Configuration
-The playbook automatically configures Apache `httpd` with SSL once the certificates are created:
-- Installs `mod_ssl` to enable HTTPS listening on port 443.
-- Deploys `/etc/httpd/conf.d/99-jellyfin.conf` with:
-  - Port 80 redirecting to HTTPS (`jellyfin.example.com`).
-  - Port 443 VirtualHost with SSL certificates (`/etc/letsencrypt/live/jellyfin/fullchain.pem` and `privkey.pem`) and WebSocket/reverse proxy rules.
-- Deploys `/etc/httpd/conf.d/99-nextcloud.conf` with:
-  - Port 80 redirecting to HTTPS (`nextcloud.example.com`).
-  - Port 443 VirtualHost with SSL certificates (`/etc/letsencrypt/live/nextcloud/fullchain.pem` and `privkey.pem`), Nextcloud DocumentRoot, Aliases, and HSTS headers.
-- Deploys `/etc/httpd/conf.d/99-server.conf` with:
-  - Port 80 redirecting to HTTPS (`server.local.example.com`).
-  - Port 443 VirtualHost with SSL certificates (`/etc/letsencrypt/live/server/fullchain.pem` and `privkey.pem`) serving `/var/www/html` with directory listing disabled (`Options -Indexes`).
-- Runs `apachectl configtest` before gracefully reloading `httpd`.
+### 5. Apache `httpd` SSL Configuration (`roles/httpd` + Service Roles)
+Apache base installation, `mod_ssl` + fallback `localhost.crt`, SELinux `httpd_can_network_connect` / `http_port_t`, and reusable vhost/snippet deployment live in `roles/httpd/`:
+- `--tags httpd` manages base Apache + the default host vhost (`99-server.conf`).
+- Service roles (`nextcloud`, `jellyfin`, `transmission`, `anijell`, `anijell_mcp`, `solar_hub`, `solar_hub_mcp`, `web_browse`, `llama_swap`, `comfyui`) own their own `.conf.j2` templates and call `roles/httpd` (`deploy_vhost.yml` / `deploy_snippet.yml`).
+- `--tags cert_manager` no longer manages Apache or firewall; it handles Let's Encrypt issuance, renewal timers, and BMC Redfish deployers (`deploy-ilo.py` / `deploy-supermicro-bmc.py`).
  
-### 6. Firewall Configuration (`firewalld` & `ufw`)
-To ensure inbound traffic can reach Nextcloud and Jellyfin:
+### 6. Firewall Configuration (`roles/firewall`)
+Host firewall management is handled by the standalone `firewall` play (`--tags firewall`), plus reusable `allow_ports.yml` and `trust_podman_subnet.yml` entrypoints:
 - Automatically manages active host firewalls (`firewalld` on RedHat/Fedora/Rocky/AlmaLinux, `ufw` on Debian/Ubuntu).
-- Configures permanent and runtime rules for `https` (port 443) and `http` (port 80 for SSL redirects).
-- Can be customized or disabled in `group_vars/all.yml` (inventory repo):
+- Configures permanent and runtime rules for `https` (port 443) and `http` (port 80 for SSL redirects) without triggering disruptive `firewall-cmd --reload` flushes on live Podman bridges.
+- Can be customized or disabled in `inventory/group_vars/firewall.yml` (inventory repo):
   ```yaml
-  configure_firewall: true
+  firewall_enabled: true
   firewall_allowed_services:
     - https
     - http
@@ -317,7 +286,7 @@ journalctl -u cert-renew-nextcloud.service -f
 
 ### 1. Missing Apache `localhost.crt` on RedHat/Fedora
 When `mod_ssl` is installed on RedHat/Fedora systems, `/etc/httpd/conf.d/ssl.conf` defines a default `<VirtualHost _default_:443>` that expects `/etc/pki/tls/certs/localhost.crt`. If missing, `httpd` fails syntax validation.
-The `cert_manager` role automatically detects this in `tasks/prerequisites.yml` and generates a self-signed fallback localhost certificate with `openssl` to ensure Apache boots cleanly.
+The `roles/httpd` role automatically detects this in `tasks/ssl.yml` and generates a self-signed fallback localhost certificate with `openssl` to ensure Apache boots cleanly.
 
 ### 2. Ansible Fact Referencing (`INJECT_FACTS_AS_VARS`)
 Always access system facts through `ansible_facts['os_family']` or `ansible_facts['distribution']` rather than legacy top-level variables (`ansible_os_family`). This avoids deprecation warnings and ensures compatibility with `ansible-core` >= 2.24.

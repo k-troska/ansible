@@ -49,7 +49,8 @@ This document records architectural conventions, environment constraints, and cr
 - **Problem**: When `mod_ssl` is installed on RedHat/CentOS/Rocky/AlmaLinux/Fedora, it provides `/etc/httpd/conf.d/ssl.conf`. By default, this file contains `<VirtualHost _default_:443>` which requires `/etc/pki/tls/certs/localhost.crt` and `/etc/pki/tls/private/localhost.key`.
 - If these dummy files do not exist, `apachectl configtest` immediately fails with:
   `AH00526: Syntax error on line 101 of /etc/httpd/conf.d/ssl.conf: SSLCertificateFile: file '/etc/pki/tls/certs/localhost.crt' does not exist or is empty`
-- **Solution**: Ensure [roles/cert_manager/tasks/prerequisites.yml](roles/cert_manager/tasks/prerequisites.yml) checks for `/etc/pki/tls/certs/localhost.crt` and creates a self-signed fallback certificate using `openssl` before Apache tests or reloads.
+- **Solution**: Ensure [roles/httpd/tasks/ssl.yml](roles/httpd/tasks/ssl.yml) checks for `/etc/pki/tls/certs/localhost.crt` and creates a self-signed fallback certificate using `openssl` before Apache tests or reloads.
+- **Shared Roles (`httpd`, `firewall`, `podman`)**: Service roles call `roles/httpd` (`deploy_vhost.yml` / `deploy_snippet.yml`, passing **relative** template filenames, never `{{ role_path }}/templates/...`), `roles/firewall` (`allow_ports.yml` / `trust_podman_subnet.yml`), and `roles/podman` (`base.yml`, `pull_image.yml`, `setup_rootless_user.yml`).
 - **Ordering**: Apache SSL virtual hosts (`99-jellyfin.conf`, `99-nextcloud.conf`) must only be deployed **after** certificates have been created on disk in `/etc/letsencrypt/live/`. Deploying virtual hosts referencing non-existent Let's Encrypt certificates will prevent Apache from starting.
 
 ---
@@ -57,7 +58,7 @@ This document records architectural conventions, environment constraints, and cr
 ## 3. Certificate Lifecycle Architecture
 
 ### Independent Systemd Units ("One Job Per Cert")
-- Each certificate in `group_vars/all.yml` has its own parameterized systemd timer and service unit (`cert-renew-<name>.timer` and `cert-renew-<name>.service`).
+- Each certificate in `host_vars/<host>.yml` has its own parameterized systemd timer and service unit (`cert-renew-<name>.timer` and `cert-renew-<name>.service`).
 - Do not combine multiple domain renewals into a single monolithic job; keeping them isolated ensures one service's network or transient downtime (e.g. iLO management controller rebooting) does not prevent other certificates from renewing.
 
 ### Certbot Certificate Naming
