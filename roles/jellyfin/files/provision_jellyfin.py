@@ -154,8 +154,6 @@ def provision(
     admin_password: str,
     app_name: str,
     libraries: list[dict[str, Any]],
-    anime_library_name: str,
-    anime_library_path: str,
     wait_seconds: int = 60,
 ) -> dict[str, Any]:
     base = base_url.rstrip("/")
@@ -202,18 +200,6 @@ def provision(
             )
             changed = True
 
-    if changed:
-        folders = _http_json("GET", f"{base}/Library/VirtualFolders", headers=auth_headers)
-        if not isinstance(folders, list):
-            folders = []
-
-    anime_folder = _match_library(
-        folders,
-        name=anime_library_name,
-        paths=[anime_library_path] if anime_library_path else [],
-    )
-    anime_library_id = str(anime_folder.get("ItemId") or "") if anime_folder else ""
-
     keys_resp = _http_json("GET", f"{base}/Auth/Keys", headers=auth_headers)
     key_items = keys_resp.get("Items", []) if isinstance(keys_resp, dict) else []
     api_key = ""
@@ -238,7 +224,6 @@ def provision(
     return {
         "changed": changed,
         "wizard_completed": wizard_completed,
-        "anime_library_id": anime_library_id,
         "anijell_api_key": api_key,
     }
 
@@ -249,8 +234,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--admin-user", required=True)
     parser.add_argument("--app-name", default="Anijell")
     parser.add_argument("--libraries-json", default="[]")
-    parser.add_argument("--anime-library-name", default="Anime")
-    parser.add_argument("--anime-library-path", default="")
     parser.add_argument("--wait-seconds", type=int, default=60)
     args = parser.parse_args(argv)
 
@@ -265,8 +248,6 @@ def main(argv: list[str] | None = None) -> int:
         admin_password=password,
         app_name=args.app_name,
         libraries=libraries if isinstance(libraries, list) else [],
-        anime_library_name=args.anime_library_name,
-        anime_library_path=args.anime_library_path,
         wait_seconds=args.wait_seconds,
     )
     print(json.dumps(result))

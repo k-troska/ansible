@@ -7,8 +7,6 @@
       --admin-user {{ jellyfin_admin_user | quote }}
       --app-name {{ jellyfin_anijell_app_name | quote }}
       --libraries-json {{ (jellyfin_libraries | to_json) | quote }}
-      --anime-library-name {{ jellyfin_anime_library_name | quote }}
-      --anime-library-path {{ jellyfin_anime_library_path | quote }}
   args:
     executable: python3
   environment:
@@ -37,5 +35,4 @@
 - name: Export Jellyfin provisioning facts for downstream roles
   ansible.builtin.set_fact:
     jellyfin_anijell_api_key: "{{ jellyfin_provision_data.anijell_api_key | default('') }}"
-    jellyfin_anime_library_id: "{{ jellyfin_provision_data.anime_library_id | default('') }}"
   no_log: true

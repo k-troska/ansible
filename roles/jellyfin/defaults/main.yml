@@ -6,13 +6,11 @@ jellyfin_install_rpmfusion: true
 jellyfin_admin_user: "admin"
 jellyfin_admin_password: ""
 jellyfin_anijell_app_name: "Anijell"
-jellyfin_anime_library_name: "Anime"
-jellyfin_anime_library_path: "/srv/media/Anime"
 jellyfin_libraries:
   - name: "Anime"
     collection_type: "tvshows"
     paths:
-      - "{{ jellyfin_anime_library_path }}"
+      - "/srv/media/Anime"
 
 jellyfin_enable_postgres: true
 jellyfin_db_name: "jellyfin"

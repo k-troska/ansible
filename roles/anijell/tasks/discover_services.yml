@@ -145,8 +145,6 @@
       --admin-user {{ ((vault_jellyfin_admin_user | default('', true)) or (hostvars[anijell_jf_host].jellyfin_admin_user | default('admin', true))) | quote }}
       --app-name {{ (hostvars[anijell_jf_host].jellyfin_anijell_app_name | default('Anijell')) | quote }}
       --libraries-json {{ ((hostvars[anijell_jf_host].jellyfin_libraries | default([])) | to_json) | quote }}
-      --anime-library-name {{ (hostvars[anijell_jf_host].jellyfin_anime_library_name | default('Anime')) | quote }}
-      --anime-library-path {{ (hostvars[anijell_jf_host].jellyfin_anime_library_path | default('/srv/media/Anime')) | quote }}
   args:
     executable: python3
   delegate_to: "{{ anijell_jf_host }}"
