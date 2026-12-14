@@ -56,9 +56,36 @@
   changed_when: false
   failed_when: false
 
-- name: Add subordinate UID/GID ranges for rootless Podman user
-  ansible.builtin.command: "usermod --add-subuids 100000-165535 --add-subgids 100000-165535 {{ podman_rootless_user }}"
+- name: Add subordinate UID/GID ranges for rootless Podman user without overlapping existing ranges
   when: (_podman_subid_checks.results | selectattr('rc', 'ne', 0) | list | length) > 0
+  block:
+    - name: Compute next non-overlapping subordinate ID range
+      ansible.builtin.command:
+        cmd: >-
+          python3 -c '
+          import pathlib
+          max_end = 100000
+          for p in ("/etc/subuid", "/etc/subgid"):
+              fp = pathlib.Path(p)
+              if not fp.is_file():
+                  continue
+              for line in fp.read_text().splitlines():
+                  parts = line.strip().split(":")
+                  if len(parts) == 3 and parts[1].isdigit() and parts[2].isdigit():
+                      max_end = max(max_end, int(parts[1]) + int(parts[2]))
+          start = ((max_end + 65535) // 65536) * 65536 if max_end > 100000 else 100000
+          print(f"{start}-{start + 65535}")
+          '
+      register: _podman_next_subid_range
+      changed_when: false
+
+    - name: Add subordinate UID range for rootless Podman user
+      ansible.builtin.command: "usermod --add-subuids {{ _podman_next_subid_range.stdout | trim }} {{ podman_rootless_user }}"
+      when: _podman_subid_checks.results[0].rc != 0
+
+    - name: Add subordinate GID range for rootless Podman user
+      ansible.builtin.command: "usermod --add-subgids {{ _podman_next_subid_range.stdout | trim }} {{ podman_rootless_user }}"
+      when: _podman_subid_checks.results[1].rc != 0
 
 - name: Check whether systemd lingering is enabled for rootless Podman user
   ansible.builtin.stat:
