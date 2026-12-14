@@ -1,37 +1,6 @@
 ---
-- name: Check whether vim-default-editor package is available or installed
-  ansible.builtin.command:
-    argv:
-      - dnf
-      - -q
-      - list
-      - --available
-      - --installed
-      - "{{ linux_default_editor_package }}"
-  register: linux_vim_default_pkg_check
-  check_mode: false
-  changed_when: false
-  failed_when: false
-
 - name: Install vim-default-editor replacing nano-default-editor
   ansible.builtin.dnf:
     name: "{{ linux_default_editor_package }}"
     state: present
     allowerasing: true
-  when: linux_vim_default_pkg_check.rc == 0
-
-- name: Fallback to vim-enhanced and profile.d EDITOR on RHEL derivatives
-  when: linux_vim_default_pkg_check.rc != 0
-  block:
-    - name: Install vim-enhanced package
-      ansible.builtin.dnf:
-        name: vim-enhanced
-        state: present
-
-    - name: Set system-wide EDITOR to /usr/bin/vim
-      ansible.builtin.copy:
-        content: "export EDITOR=/usr/bin/vim\n"
-        dest: /etc/profile.d/vim-default-editor.sh
-        owner: root
-        group: root
-        mode: '0644'
