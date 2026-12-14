@@ -61,22 +61,24 @@
   block:
     - name: Compute next non-overlapping subordinate ID range
       ansible.builtin.command:
-        cmd: >-
-          python3 -c '
-          import pathlib
-          max_end = 100000
-          for p in ("/etc/subuid", "/etc/subgid"):
-              fp = pathlib.Path(p)
-              if not fp.is_file():
-                  continue
-              for line in fp.read_text().splitlines():
-                  parts = line.strip().split(":")
-                  if len(parts) == 3 and parts[1].isdigit() and parts[2].isdigit():
-                      max_end = max(max_end, int(parts[1]) + int(parts[2]))
-          start = ((max_end + 65535) // 65536) * 65536 if max_end > 100000 else 100000
-          print(f"{start}-{start + 65535}")
-          '
+        argv:
+          - python3
+          - -c
+          - |
+            import pathlib
+            max_end = 100000
+            for p in ("/etc/subuid", "/etc/subgid"):
+                fp = pathlib.Path(p)
+                if not fp.is_file():
+                    continue
+                for line in fp.read_text().splitlines():
+                    parts = line.strip().split(":")
+                    if len(parts) == 3 and parts[1].isdigit() and parts[2].isdigit():
+                        max_end = max(max_end, int(parts[1]) + int(parts[2]))
+            start = ((max_end + 65535) // 65536) * 65536 if max_end > 100000 else 100000
+            print(f"{start}-{start + 65535}")
       register: _podman_next_subid_range
+      check_mode: false
       changed_when: false
 
     - name: Add subordinate UID range for rootless Podman user
