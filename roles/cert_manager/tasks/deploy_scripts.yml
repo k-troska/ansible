@@ -1,18 +1,44 @@
 ---
-- name: Deploy iLO configuration file
-  ansible.builtin.template:
-    src: ilo.conf.j2
-    dest: "{{ ilo_deployer_config_path }}"
-    owner: root
-    group: root
-    mode: '0600'
-  no_log: true
+- name: Deploy HP iLO configuration and Redfish updater script
+  when:
+    - ilo_config is defined
+    - (ilo_config.host | default('') | length) > 0
+  block:
+    - name: Deploy iLO configuration file
+      ansible.builtin.template:
+        src: ilo.conf.j2
+        dest: "{{ ilo_deployer_config_path }}"
+        owner: root
+        group: root
+        mode: '0600'
+      no_log: true
 
-- name: Deploy iLO Redfish Python updater script
-  ansible.builtin.template:
-    src: deploy-ilo.py.j2
-    dest: "{{ ilo_deployer_script_path }}"
-    owner: root
-    group: root
-    mode: '0755'
+    - name: Deploy iLO Redfish Python updater script
+      ansible.builtin.template:
+        src: deploy-ilo.py.j2
+        dest: "{{ ilo_deployer_script_path }}"
+        owner: root
+        group: root
+        mode: '0755'
 
+- name: Deploy Supermicro BMC configuration and Redfish updater script
+  when:
+    - supermicro_bmc_config is defined
+    - (supermicro_bmc_config.host | default('') | length) > 0
+  block:
+    - name: Deploy Supermicro BMC configuration file
+      ansible.builtin.template:
+        src: supermicro-bmc.conf.j2
+        dest: "{{ supermicro_bmc_deployer_config_path }}"
+        owner: root
+        group: root
+        mode: '0600'
+      no_log: true
+
+    - name: Deploy Supermicro BMC Redfish Python updater script
+      ansible.builtin.template:
+        src: deploy-supermicro-bmc.py.j2
+        dest: "{{ supermicro_bmc_deployer_script_path }}"
+        owner: root
+        group: root
+        mode: '0755'

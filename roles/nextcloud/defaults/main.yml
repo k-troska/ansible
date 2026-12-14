@@ -1,0 +1,5 @@
+---
+nextcloud_httpd_enabled: true
+nextcloud_domain: "nextcloud.example.com"
+nextcloud_httpd_ssl_cert_path: "/etc/letsencrypt/live/nextcloud/fullchain.pem"
+nextcloud_httpd_ssl_key_path: "/etc/letsencrypt/live/nextcloud/privkey.pem"

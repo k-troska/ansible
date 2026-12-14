@@ -1,0 +1,332 @@
+#!/usr/bin/env python3
+"""
+Supermicro BMC SSL Certificate Importer via Redfish REST API.
+Deploys Let's Encrypt certificate and private key to Supermicro X11/X12/X13/H12/H13 BMC.
+"""
+
+import argparse
+import configparser
+import hashlib
+import socket
+import ssl
+import sys
+import time
+from urllib.parse import urlsplit
+import urllib3
+
+try:
+    import requests
+    from requests.adapters import HTTPAdapter
+    from urllib3.util import Retry
+except ImportError:
+    print("Error: 'requests' library is required. Install via apt/dnf python3-requests.", file=sys.stderr)
+    sys.exit(1)
+
+urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+DEFAULT_CONFIG_FILE = "{{ supermicro_bmc_deployer_config_path }}"
+
+
+def load_config(config_path):
+    config = {
+        "host": "{{ supermicro_bmc_config.host }}",
+        "port": {{ supermicro_bmc_config.port | default(443) }},
+        "username": "{{ supermicro_bmc_config.username | default('ADMIN') }}",
+        "password": "{{ supermicro_bmc_config.password | default('') }}",
+        "verify_ssl": {{ 'True' if supermicro_bmc_config.verify_ssl | default(false) else 'False' }},
+    }
+    if config_path and os.path.exists(config_path):
+        cp = configparser.ConfigParser()
+        cp.read(config_path)
+        if "supermicro_bmc" in cp:
+            sec = cp["supermicro_bmc"]
+            config["host"] = sec.get("host", config["host"])
+            config["port"] = sec.getint("port", config["port"])
+            config["username"] = sec.get("username", config["username"])
+            config["password"] = sec.get("password", config["password"])
+            config["verify_ssl"] = sec.getboolean("verify_ssl", config["verify_ssl"])
+    return config
+
+
+import os
+
+
+def get_session(username, password):
+    session = requests.Session()
+    session.auth = (username, password)
+    session.headers.update({
+        "Accept": "application/json",
+        "OData-Version": "4.0",
+        "User-Agent": "Supermicro-Redfish-Cert-Deployer/1.0",
+        "Connection": "close",
+    })
+    retries = Retry(
+        total=3,
+        backoff_factor=0.5,
+        status_forcelist=[500, 502, 503, 504],
+        raise_on_status=False,
+    )
+    adapter = HTTPAdapter(max_retries=retries)
+    session.mount("https://", adapter)
+    session.mount("http://", adapter)
+    return session
+
+
+def _certificate_fingerprint(cert_pem):
+    try:
+        cert_der = ssl.PEM_cert_to_DER_cert(cert_pem)
+        return hashlib.sha256(cert_der).hexdigest()
+    except (ValueError, ssl.SSLError):
+        return None
+
+
+def _get_served_certificate_fingerprint(base_url):
+    parsed_url = urlsplit(base_url)
+    if not parsed_url.hostname:
+        return None
+
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    try:
+        with socket.create_connection((parsed_url.hostname, parsed_url.port or 443), timeout=10) as conn:
+            with context.wrap_socket(conn, server_hostname=parsed_url.hostname) as tls_conn:
+                cert_der = tls_conn.getpeercert(binary_form=True)
+                return hashlib.sha256(cert_der).hexdigest() if cert_der else None
+    except (OSError, ValueError, ssl.SSLError):
+        return None
+
+
+def _discover_cert_endpoints(base_url, session, verify_ssl):
+    """Discover Redfish CertificateService ReplaceCertificate action & HTTPS cert URI."""
+    replace_targets = []
+    cert_uris = []
+
+    try:
+        cs_resp = session.get(f"{base_url}/redfish/v1/CertificateService", verify=verify_ssl, timeout=15)
+        if cs_resp.status_code == 200:
+            cs_data = cs_resp.json()
+            actions = cs_data.get("Actions", {})
+            for key, val in actions.items():
+                if "ReplaceCertificate" in key and isinstance(val, dict) and val.get("target"):
+                    tgt = val["target"]
+                    replace_targets.append(f"{base_url}{tgt}" if tgt.startswith("/") else tgt)
+            locs = cs_data.get("CertificateLocations", {}).get("@odata.id")
+            if locs:
+                loc_resp = session.get(f"{base_url}{locs}" if locs.startswith("/") else locs, verify=verify_ssl, timeout=15)
+                if loc_resp.status_code == 200:
+                    for item in loc_resp.json().get("Links", {}).get("Certificates", []):
+                        oid = item.get("@odata.id")
+                        if oid and "HTTPS" in oid:
+                            cert_uris.append(oid)
+    except Exception:
+        pass
+
+    try:
+        https_resp = session.get(
+            f"{base_url}/redfish/v1/Managers/1/NetworkProtocol/HTTPS/Certificates",
+            verify=verify_ssl,
+            timeout=15,
+        )
+        if https_resp.status_code == 200:
+            for member in https_resp.json().get("Members", []):
+                oid = member.get("@odata.id")
+                if oid and oid not in cert_uris:
+                    cert_uris.append(oid)
+    except Exception:
+        pass
+
+    if not replace_targets:
+        replace_targets.append(f"{base_url}/redfish/v1/CertificateService/Actions/CertificateService.ReplaceCertificate")
+    if not cert_uris:
+        cert_uris.append("/redfish/v1/Managers/1/NetworkProtocol/HTTPS/Certificates/1")
+
+    return replace_targets, cert_uris
+
+
+def test_connection(base_url, session, verify_ssl):
+    print(f"[*] Testing connection to Supermicro Redfish API at {base_url}...")
+    try:
+        resp = session.get(f"{base_url}/redfish/v1/Managers/1", verify=verify_ssl, timeout=15)
+        if resp.status_code == 200:
+            data = resp.json()
+            print(
+                f"[+] Connected to Supermicro BMC! "
+                f"Model: {data.get('Model', 'Unknown')}, "
+                f"Firmware: {data.get('FirmwareVersion', 'Unknown')}"
+            )
+            replace_targets, cert_uris = _discover_cert_endpoints(base_url, session, verify_ssl)
+            print(f"[+] ReplaceCertificate endpoints: {replace_targets}")
+            print(f"[+] HTTPS Certificate URIs: {cert_uris}")
+            fp = _get_served_certificate_fingerprint(base_url)
+            print(f"[+] Current served TLS SHA-256 fingerprint: {fp or 'Unavailable'}")
+            return True
+        if resp.status_code == 401:
+            print("[-] Authentication failed. Invalid username or password.", file=sys.stderr)
+            return False
+        print(f"[-] Unexpected response {resp.status_code}: {resp.text}", file=sys.stderr)
+        return False
+    except Exception as exc:
+        print(f"[-] Connection failed: {exc}", file=sys.stderr)
+        return False
+
+
+def import_certificate(base_url, session, verify_ssl, cert_pem, key_pem):
+    print(f"[*] Importing certificate to Supermicro BMC at {base_url}...")
+
+    desired_fp = _certificate_fingerprint(cert_pem)
+    served_fp = _get_served_certificate_fingerprint(base_url)
+    if desired_fp and served_fp == desired_fp:
+        print("[+] Supermicro BMC already serves the requested certificate; skipping import.")
+        return
+
+    replace_targets, cert_uris = _discover_cert_endpoints(base_url, session, verify_ssl)
+    cert_clean = cert_pem.strip()
+    key_clean = key_pem.strip()
+
+    success = False
+
+    # Strategy 1: DMTF Redfish CertificateService.ReplaceCertificate
+    for action_url in replace_targets:
+        for cert_uri in cert_uris:
+            for label, combined in [
+                ("Cert + Key PEM", f"{cert_clean}\n{key_clean}\n"),
+                ("Key + Cert PEM", f"{key_clean}\n{cert_clean}\n"),
+            ]:
+                payload = {
+                    "CertificateString": combined,
+                    "CertificateType": "PEM",
+                    "CertificateUri": {"@odata.id": cert_uri},
+                }
+                try:
+                    print(f"[*] Trying ReplaceCertificate ({label}) -> {action_url} [{cert_uri}]")
+                    resp = session.post(
+                        action_url,
+                        json=payload,
+                        headers={"Content-Type": "application/json"},
+                        verify=verify_ssl,
+                        timeout=30,
+                    )
+                    if resp.status_code in (200, 202, 204):
+                        print(f"[+] Certificate accepted via ReplaceCertificate (HTTP {resp.status_code})")
+                        success = True
+                        break
+                    print(f"[-] ReplaceCertificate returned HTTP {resp.status_code}: {resp.text}", file=sys.stderr)
+                except requests.exceptions.ConnectionError:
+                    print("[+] Connection reset by BMC during web server restart.")
+                    success = True
+                    break
+                except Exception as exc:
+                    print(f"[-] Request error: {exc}", file=sys.stderr)
+            if success:
+                break
+        if success:
+            break
+
+    # Strategy 2: Supermicro multipart/form-data upload fallback
+    if not success:
+        multipart_url = f"{base_url}/redfish/v1/Managers/1/NetworkProtocol/HTTPS/Certificates"
+        try:
+            print(f"[*] Trying Supermicro multipart upload -> {multipart_url}")
+            resp = session.post(
+                multipart_url,
+                files={
+                    "cert_file": ("cert.pem", cert_clean.encode("utf-8"), "application/x-pem-file"),
+                    "key_file": ("privkey.pem", key_clean.encode("utf-8"), "application/x-pem-file"),
+                },
+                verify=verify_ssl,
+                timeout=30,
+            )
+            if resp.status_code in (200, 201, 202, 204):
+                print(f"[+] Certificate accepted via multipart upload (HTTP {resp.status_code})")
+                success = True
+            else:
+                print(f"[-] Multipart upload returned HTTP {resp.status_code}: {resp.text}", file=sys.stderr)
+        except requests.exceptions.ConnectionError:
+            print("[+] Connection reset by BMC during web server restart.")
+            success = True
+        except Exception as exc:
+            print(f"[-] Multipart upload error: {exc}", file=sys.stderr)
+
+    if not success:
+        print("[-] Failed to import certificate to Supermicro BMC.", file=sys.stderr)
+        sys.exit(1)
+
+    print("[*] Waiting for Supermicro BMC web server to restart with new certificate...")
+    time.sleep(15)
+    online = False
+    for _ in range(18):
+        time.sleep(5)
+        try:
+            r = session.get(f"{base_url}/redfish/v1/Managers/1", verify=False, timeout=5)
+            if r.status_code == 200:
+                online = True
+                break
+        except Exception:
+            pass
+
+    if not online:
+        print("[!] Warning: BMC did not respond within timeout after certificate upload.")
+        return
+
+    new_fp = _get_served_certificate_fingerprint(base_url)
+    if desired_fp and new_fp != desired_fp:
+        print(
+            f"[-] Served TLS fingerprint mismatch after import! "
+            f"expected={desired_fp}, got={new_fp}",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    print(f"[+] Supermicro BMC now serves the updated certificate (SHA-256: {new_fp}).")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Supermicro BMC Redfish Certificate Deployer")
+    parser.add_argument("--config", default=DEFAULT_CONFIG_FILE, help="Path to config file")
+    parser.add_argument("--cert", help="Path to PEM certificate (cert.pem or fullchain.pem)")
+    parser.add_argument("--key", help="Path to privkey.pem")
+    parser.add_argument("--host", help="BMC hostname or IP")
+    parser.add_argument("--port", type=int, help="BMC HTTPS port")
+    parser.add_argument("--user", help="BMC username")
+    parser.add_argument("--password", help="BMC password")
+    parser.add_argument("--insecure", action="store_true", help="Disable SSL certificate verification")
+    parser.add_argument("--test-connection", action="store_true", help="Test connectivity without importing")
+
+    args = parser.parse_args()
+    config = load_config(args.config)
+
+    host = args.host or config["host"]
+    port = args.port or config["port"]
+    user = args.user or config["username"]
+    pwd = args.password or config["password"]
+    verify_ssl = False if args.insecure else config["verify_ssl"]
+
+    if not host or not user:
+        print("Error: BMC host and username must be configured.", file=sys.stderr)
+        sys.exit(1)
+
+    base_url = f"https://{host}:{port}"
+    session = get_session(user, pwd)
+
+    if args.test_connection:
+        sys.exit(0 if test_connection(base_url, session, verify_ssl) else 1)
+
+    if not args.cert or not args.key:
+        print("Error: --cert and --key are required for certificate import.", file=sys.stderr)
+        sys.exit(1)
+
+    for path in (args.cert, args.key):
+        if not os.path.exists(path):
+            print(f"Error: File not found: {path}", file=sys.stderr)
+            sys.exit(1)
+
+    with open(args.cert, "r", encoding="utf-8") as f:
+        cert_pem = f.read()
+    with open(args.key, "r", encoding="utf-8") as f:
+        key_pem = f.read()
+
+    import_certificate(base_url, session, verify_ssl, cert_pem, key_pem)
+
+
+if __name__ == "__main__":
+    main()

@@ -5,19 +5,11 @@
 - name: Configure OVH DNS credentials
   ansible.builtin.include_tasks: configure_ovh.yml
 
-- name: Deploy iLO updater and deployment scripts
+- name: Deploy BMC certificate updater scripts
   ansible.builtin.include_tasks: deploy_scripts.yml
 
 - name: Issue initial certificates if missing
   ansible.builtin.include_tasks: certificates.yml
-
-- name: Configure Apache httpd SSL virtual hosts
-  ansible.builtin.include_tasks: configure_httpd.yml
-  when: configure_httpd_ssl | default(true)
-
-- name: Configure firewall rules for web services
-  ansible.builtin.include_tasks: configure_firewall.yml
-  when: configure_firewall | default(true)
 
 - name: Setup systemd renewal timers (one job per cert)
   ansible.builtin.include_tasks: systemd.yml

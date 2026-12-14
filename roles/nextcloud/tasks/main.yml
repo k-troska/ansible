@@ -1,0 +1,15 @@
+---
+- name: Configure Apache httpd virtual host for Nextcloud
+  ansible.builtin.include_role:
+    name: httpd
+    tasks_from: deploy_vhost.yml
+  vars:
+    httpd_vhost_name: "99-nextcloud"
+    httpd_vhost_template: "99-nextcloud.conf.j2"
+    httpd_vhost_ssl_cert_path: "{{ nextcloud_httpd_ssl_cert_path }}"
+    httpd_vhost_ssl_key_path: "{{ nextcloud_httpd_ssl_key_path }}"
+    httpd_vhost_ssl_mode: "skip"
+    httpd_vhost_enable_proxy: false
+    httpd_vhost_debian_modules:
+      - headers
+  when: nextcloud_httpd_enabled | bool

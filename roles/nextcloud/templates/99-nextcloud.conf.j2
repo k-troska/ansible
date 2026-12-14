@@ -1,7 +1,7 @@
-# Managed by Ansible (cert_manager)
+# Managed by Ansible (nextcloud role)
 
 <VirtualHost *:80>
-    ServerName {{ cert_manager_nextcloud_name }}
+    ServerName {{ nextcloud_domain }}
 
     RewriteEngine On
     RewriteCond %{HTTPS} off
@@ -9,12 +9,12 @@
 </VirtualHost>
 
 <VirtualHost *:443>
-    ServerName {{ cert_manager_nextcloud_name }}
+    ServerName {{ nextcloud_domain }}
     DocumentRoot /usr/share/nextcloud
 
     SSLEngine on
-    SSLCertificateFile /etc/letsencrypt/live/nextcloud/fullchain.pem
-    SSLCertificateKeyFile /etc/letsencrypt/live/nextcloud/privkey.pem
+    SSLCertificateFile {{ nextcloud_httpd_ssl_cert_path }}
+    SSLCertificateKeyFile {{ nextcloud_httpd_ssl_key_path }}
 
     # Security protocols & ciphers
     SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1
@@ -33,4 +33,3 @@
         Options FollowSymLinks MultiViews
     </Directory>
 </VirtualHost>
-

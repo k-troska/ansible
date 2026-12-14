@@ -26,8 +26,6 @@
       - python3-requests
       - openssl
       - curl
-      - mod_ssl
-      - firewalld
     state: present
   when: ansible_facts['os_family'] == "RedHat"
 
@@ -38,35 +36,3 @@
     owner: root
     group: root
     mode: '0755'
-
-- name: Check if Apache fallback localhost SSL certificate exists
-  ansible.builtin.stat:
-    path: /etc/pki/tls/certs/localhost.crt
-  register: localhost_cert_stat
-  when: ansible_facts['os_family'] == "RedHat"
-
-- name: Ensure /etc/pki/tls directories exist
-  ansible.builtin.file:
-    path: "{{ item.path }}"
-    state: directory
-    owner: root
-    group: root
-    mode: "{{ item.mode }}"
-  loop:
-    - { path: "/etc/pki/tls/certs", mode: "0755" }
-    - { path: "/etc/pki/tls/private", mode: "0700" }
-  when:
-    - ansible_facts['os_family'] == "RedHat"
-    - not localhost_cert_stat.stat.exists
-
-- name: Generate fallback localhost certificate for Apache mod_ssl
-  ansible.builtin.command: >
-    openssl req -x509 -nodes -days 3650 -newkey rsa:2048
-    -keyout /etc/pki/tls/private/localhost.key
-    -out /etc/pki/tls/certs/localhost.crt
-    -subj "/CN=localhost"
-  when:
-    - ansible_facts['os_family'] == "RedHat"
-    - not localhost_cert_stat.stat.exists
-  changed_when: true
-

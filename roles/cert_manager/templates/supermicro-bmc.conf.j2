@@ -1,0 +1,6 @@
+[supermicro_bmc]
+host = {{ supermicro_bmc_config.host }}
+port = {{ supermicro_bmc_config.port | default(443) }}
+username = {{ supermicro_bmc_config.username | default('ADMIN') }}
+password = {{ supermicro_bmc_config.password | default('') }}
+verify_ssl = {{ 'True' if supermicro_bmc_config.verify_ssl | default(false) else 'False' }}

@@ -2,14 +2,3 @@
 - name: Reload systemd daemon
   ansible.builtin.systemd:
     daemon_reload: true
-
-- name: Reload httpd
-  ansible.builtin.service:
-    name: "{{ 'apache2' if ansible_facts['os_family'] == 'Debian' else 'httpd' }}"
-    state: reloaded
-  ignore_errors: true
-
-- name: Reload firewalld
-  ansible.builtin.command: firewall-cmd --reload
-  changed_when: false
-  ignore_errors: true
