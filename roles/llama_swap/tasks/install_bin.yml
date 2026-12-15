@@ -52,6 +52,14 @@
     group: root
     mode: '0755'
 
+- name: Install llama-swap-fetch-model downloader script
+  ansible.builtin.copy:
+    src: fetch-model.py
+    dest: "{{ llama_swap_fetcher_path }}"
+    owner: root
+    group: root
+    mode: '0755'
+
 - name: Install parameterized vram-cleanup script
   ansible.builtin.copy:
     src: vram-cleanup

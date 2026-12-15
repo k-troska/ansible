@@ -5,6 +5,12 @@
 - name: Install llama-swap binary, slot-cache runner, and vram-cleanup
   ansible.builtin.include_tasks: install_bin.yml
 
+- name: Download declarative GGUF model weights
+  ansible.builtin.include_tasks: download_models.yml
+  when: llama_swap_download_models | bool
+  tags:
+    - llama_swap_models
+
 - name: Build ROCm and Vulkan llama.cpp Podman images
   ansible.builtin.include_tasks: build_images.yml
 

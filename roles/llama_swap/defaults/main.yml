@@ -14,8 +14,11 @@ llama_swap_repo: "mostlygeek/llama-swap"
 llama_swap_version: "latest"
 llama_swap_bin_path: "/usr/local/bin/llama-swap"
 llama_swap_runner_path: "/usr/local/bin/llama-swap-slot-runner"
+llama_swap_fetcher_path: "/usr/local/bin/llama-swap-fetch-model"
 llama_swap_vram_cleanup_path: "/usr/local/bin/vram-cleanup"
 llama_swap_vram_cleanup_config_path: "/etc/vram-cleanup.json"
+llama_swap_download_models: true
+llama_swap_hf_token: "{{ vault_hf_token | default('') }}"
 
 # llama.cpp container images (built on-host for target GPU architecture)
 llama_swap_llama_ref: "08c00f2becc85024ef5cb4d705e402bf9a65b0a0"
