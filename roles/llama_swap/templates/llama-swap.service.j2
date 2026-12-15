@@ -8,9 +8,12 @@ StartLimitBurst=3
 
 [Service]
 Type=simple
+RuntimeDirectory=llama-swap
+RuntimeDirectoryPreserve=yes
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
+Environment=XDG_RUNTIME_DIR=/run/llama-swap
 ExecStart={{ llama_swap_bin_path }} \
-  -config {{ llama_swap_home }}/.config/llama-swap/config.yaml \
+  -config {{ llama_swap_config_dir }}/config.yaml \
   -listen {{ llama_swap_internal_host }}:{{ llama_swap_internal_port }} \
   -watch-config
 ExecStopPost=-/usr/bin/podman stop --ignore -t 10 --filter label=managed-by=llama-swap
@@ -20,4 +23,4 @@ TimeoutStopSec=135
 LimitNOFILE=65536
 
 [Install]
-WantedBy=default.target
+WantedBy=multi-user.target

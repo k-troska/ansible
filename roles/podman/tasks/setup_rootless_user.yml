@@ -1,4 +1,6 @@
 ---
+# Configure a rootless Podman user environment strictly for real human-user services
+# (non-human daemon services must use setup_daemon_user.yml + rootful Podman instead).
 - name: Validate podman setup_rootless_user inputs
   ansible.builtin.assert:
     that:

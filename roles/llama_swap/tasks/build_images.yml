@@ -12,13 +12,11 @@
     - Containerfile.slot-cache
   register: _llama_swap_containerfiles
 
-- name: Build ROCm llama-server Podman image as {{ llama_swap_user }}
+- name: Build ROCm llama-server Podman image
   when: llama_swap_build_rocm | bool
   block:
-    - name: Check if {{ llama_swap_rocm_image }} already exists for {{ llama_swap_user }}
+    - name: Check if {{ llama_swap_rocm_image }} already exists
       ansible.builtin.command: "podman image exists {{ llama_swap_rocm_image }}"
-      become: true
-      become_user: "{{ llama_swap_user }}"
       register: _llama_swap_rocm_exists
       check_mode: false
       changed_when: false
@@ -31,8 +29,6 @@
           -f {{ llama_swap_build_dir }}/Containerfile.rocm
           -t {{ llama_swap_rocm_base_image }}
           {{ llama_swap_build_dir }}
-      become: true
-      become_user: "{{ llama_swap_user }}"
       environment:
         TMPDIR: "{{ llama_swap_podman_tmpdir }}"
       when: >-
@@ -48,8 +44,6 @@
           -f {{ llama_swap_build_dir }}/Containerfile.slot-cache
           -t {{ llama_swap_rocm_image }}
           {{ llama_swap_build_dir }}
-      become: true
-      become_user: "{{ llama_swap_user }}"
       environment:
         TMPDIR: "{{ llama_swap_podman_tmpdir }}"
       when: >-
@@ -58,13 +52,11 @@
         or (_llama_swap_containerfiles.results[0] is changed)
         or (_llama_swap_containerfiles.results[2] is changed)
 
-- name: Build Vulkan llama-server Podman image as {{ llama_swap_user }}
+- name: Build Vulkan llama-server Podman image
   when: llama_swap_build_vulkan | bool
   block:
-    - name: Check if {{ llama_swap_vulkan_image }} already exists for {{ llama_swap_user }}
+    - name: Check if {{ llama_swap_vulkan_image }} already exists
       ansible.builtin.command: "podman image exists {{ llama_swap_vulkan_image }}"
-      become: true
-      become_user: "{{ llama_swap_user }}"
       register: _llama_swap_vulkan_exists
       check_mode: false
       changed_when: false
@@ -77,8 +69,6 @@
           -f {{ llama_swap_build_dir }}/Containerfile.vulkan
           -t {{ llama_swap_vulkan_base_image }}
           {{ llama_swap_build_dir }}
-      become: true
-      become_user: "{{ llama_swap_user }}"
       environment:
         TMPDIR: "{{ llama_swap_podman_tmpdir }}"
       when: >-
@@ -94,8 +84,6 @@
           -f {{ llama_swap_build_dir }}/Containerfile.slot-cache
           -t {{ llama_swap_vulkan_image }}
           {{ llama_swap_build_dir }}
-      become: true
-      become_user: "{{ llama_swap_user }}"
       environment:
         TMPDIR: "{{ llama_swap_podman_tmpdir }}"
       when: >-

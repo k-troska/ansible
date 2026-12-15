@@ -1,8 +1,7 @@
 ---
-# Service account and filesystem layout (rootless Podman)
+# Service account and filesystem layout (rootful Podman Quadlet with unprivileged container UID/GID)
 comfyui_user: "ai"
 comfyui_group: "ai"
-comfyui_home: "/var/lib/ai"
 comfyui_data_root: "/var/lib/comfyui"
 comfyui_app_dir: "{{ comfyui_data_root }}/app"
 comfyui_models_dir: "{{ comfyui_data_root }}/models"

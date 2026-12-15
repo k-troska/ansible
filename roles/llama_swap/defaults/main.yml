@@ -1,8 +1,8 @@
 ---
-# Service account and filesystem layout (rootless Podman)
+# Service account and filesystem layout (rootful Podman with unprivileged container UID/GID)
 llama_swap_user: "ai"
 llama_swap_group: "ai"
-llama_swap_home: "/var/lib/ai"
+llama_swap_config_dir: "/etc/llama-swap"
 llama_swap_data_root: "/var/lib/llama"
 llama_swap_models_dir: "{{ llama_swap_data_root }}/models"
 llama_swap_slot_cache_dir: "{{ llama_swap_data_root }}/slot-cache"

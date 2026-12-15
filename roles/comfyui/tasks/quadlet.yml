@@ -1,35 +1,25 @@
 ---
-- name: Deploy ComfyUI rootless Podman Quadlet units
+- name: Deploy ComfyUI system Podman Quadlet units
   ansible.builtin.template:
     src: comfyui.container.j2
-    dest: "{{ comfyui_home }}/.config/containers/systemd/comfyui-{{ item.name }}.container"
-    owner: "{{ comfyui_user }}"
-    group: "{{ comfyui_group }}"
+    dest: "/etc/containers/systemd/comfyui-{{ item.name }}.container"
+    owner: root
+    group: root
     mode: '0644'
   loop: "{{ comfyui_instances }}"
   loop_control:
     label: "{{ item.name }}"
   register: _comfyui_quadlets
 
-- name: Reload user systemd daemon to generate Quadlet units
+- name: Reload system systemd daemon to generate Quadlet units
   ansible.builtin.systemd:
-    scope: user
     daemon_reload: true
-  become: true
-  become_user: "{{ comfyui_user }}"
-  environment:
-    XDG_RUNTIME_DIR: "/run/user/{{ podman_rootless_uid }}"
   when: _comfyui_quadlets is changed
 
-- name: Ensure enabled ComfyUI Quadlet services are started
+- name: Ensure ComfyUI Quadlet services match desired state
   ansible.builtin.systemd:
-    scope: user
     name: "comfyui-{{ item.name }}.service"
-    state: "{{ 'started' if (item.enabled | default(true) | bool) else 'stopped' }}"
+    state: "{{ ('restarted' if _comfyui_quadlets is changed else 'started') if (item.enabled | default(true) | bool) else 'stopped' }}"
   loop: "{{ comfyui_instances }}"
   loop_control:
     label: "{{ item.name }}"
-  become: true
-  become_user: "{{ comfyui_user }}"
-  environment:
-    XDG_RUNTIME_DIR: "/run/user/{{ podman_rootless_uid }}"

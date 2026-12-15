@@ -2,7 +2,9 @@
 Description=Periodic idle slot-cache snapshot for llama-swap
 After=llama-swap.service
 ConditionPathExists={{ llama_swap_runner_path }}
+ConditionPathIsDirectory=/run/llama-swap
 
 [Service]
 Type=oneshot
+Environment=XDG_RUNTIME_DIR=/run/llama-swap
 ExecStart={{ llama_swap_runner_path }} save-all --skip-unchanged --save-timeout 90

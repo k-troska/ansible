@@ -4,14 +4,13 @@
     name: podman
     tasks_from: base.yml
 
-- name: Ensure rootless Podman user {{ comfyui_user }} is configured
+- name: Ensure non-human daemon user {{ comfyui_user }} is configured
   ansible.builtin.include_role:
     name: podman
-    tasks_from: setup_rootless_user.yml
+    tasks_from: setup_daemon_user.yml
   vars:
-    podman_rootless_user: "{{ comfyui_user }}"
-    podman_rootless_group: "{{ comfyui_group }}"
-    podman_rootless_home: "{{ comfyui_home }}"
+    podman_daemon_user: "{{ comfyui_user }}"
+    podman_daemon_group: "{{ comfyui_group }}"
 
 - name: Ensure ComfyUI base and cache directories exist
   ansible.builtin.file:
@@ -42,7 +41,14 @@
     - "{{ comfyui_cache_dir }}/huggingface"
     - "{{ comfyui_cache_dir }}/matplotlib"
     - "{{ comfyui_cache_dir }}/mesa"
-    - "{{ comfyui_podman_tmpdir }}"
+
+- name: Ensure ComfyUI Podman build tmpdir exists
+  ansible.builtin.file:
+    path: "{{ comfyui_podman_tmpdir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
 
 - name: Ensure per-instance output, temp, and user directories exist
   ansible.builtin.file:

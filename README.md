@@ -27,7 +27,7 @@ Ansible-powered automation for issuing, renewing, and distributing Let's Encrypt
 │   ├── firewall/                      # Shared firewalld/ufw role (base + allow_ports + trust_podman_subnet)
 │   ├── cert_manager/                  # Let's Encrypt OVH DNS-01 issuance, renewal timers, HP iLO & Supermicro BMC deployers
 │   ├── httpd/                         # Shared Apache httpd role (base, mod_ssl/localhost.crt, SELinux ports, deploy_vhost/snippet)
-│   ├── podman/                        # Shared Podman role (base, pull_image, setup_rootless_user)
+│   ├── podman/                        # Shared Podman role (base, pull_image, setup_daemon_user, setup_rootless_user)
 │   ├── ddns/                          # Provider-extensible Dynamic DNS role
 │   ├── libreswan/                     # IKEv2 VPN & Funbox IPv6 pinhole keeper
 │   ├── postgresql/                    # PostgreSQL server & reusable DB/role provisioning
@@ -39,8 +39,8 @@ Ansible-powered automation for issuing, renewing, and distributing Let's Encrypt
 │   ├── solar_hub/                     # Solar Hub Podman Quadlet & Apache proxy
 │   ├── solar_hub_mcp/                 # Solar Hub MCP Podman Quadlet & /mcp drop-in
 │   ├── web_browse/                    # SearXNG + Crawl4AI Podman Quadlets & DNS watchdog
-│   ├── llama_swap/                    # Rootless llama-swap (ROCm/Vulkan Podman, slot-cache, vram-cleanup, HTTPS proxy)
-│   └── comfyui/                       # Rootless ComfyUI ROCm Quadlets & HTTPS/WebSocket proxy
+│   ├── llama_swap/                    # Rootful llama-swap (ROCm/Vulkan Podman, slot-cache, vram-cleanup, HTTPS proxy)
+│   └── comfyui/                       # Rootful ComfyUI ROCm Quadlets & HTTPS/WebSocket proxy
 ├── requirements.yml                   # Core-only Ansible Galaxy manifest
 ├── site.yml                           # Main playbook (17 plays, one tag per role)
 └── setup-local.sh                     # Bootstraps local Python venv with ansible-core

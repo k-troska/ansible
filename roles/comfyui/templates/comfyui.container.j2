@@ -10,10 +10,15 @@ ContainerName=comfyui-{{ item.name }}
 SecurityLabelDisable=true
 AddDevice=/dev/kfd
 AddDevice=/dev/dri
-GroupAdd=keep-groups
+User={{ podman_daemon_uid }}
+Group={{ podman_daemon_gid }}
+{% for gid in podman_daemon_extra_gids %}
+GroupAdd={{ gid }}
+{% endfor %}
 AddHost=host.containers.internal:host-gateway
 PodmanArgs=--ipc=host --init --oom-score-adj=1000 --ulimit nofile=65536:65536 --memory={{ item.memory_max | lower }} --memory-reservation={{ item.memory_high | lower }}
 PublishPort=127.0.0.1:{{ item.internal_port }}:8188
+Environment=HOME=/cache/xdg
 Environment=HIP_VISIBLE_DEVICES={{ item.hip_visible_devices }}
 Volume={{ comfyui_app_dir }}:/comfyui/app:rw
 Volume={{ comfyui_models_dir }}:/comfyui/models:rw
@@ -33,4 +38,4 @@ MemoryMax={{ item.memory_max }}
 LimitNOFILE=65536
 
 [Install]
-WantedBy=default.target
+WantedBy=multi-user.target default.target

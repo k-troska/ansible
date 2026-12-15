@@ -1,0 +1,57 @@
+---
+# Configure a non-human daemon account (no home dir, no linger, no subuid/subgid)
+# for rootful Podman containers that drop privileges via --user UID:GID + --group-add.
+- name: Validate podman setup_daemon_user inputs
+  ansible.builtin.assert:
+    that:
+      - podman_daemon_user is defined and (podman_daemon_user | length > 0)
+      - podman_daemon_group is defined and (podman_daemon_group | length > 0)
+    fail_msg: "podman/setup_daemon_user.yml requires podman_daemon_user and podman_daemon_group."
+
+- name: Ensure daemon Podman group exists
+  ansible.builtin.group:
+    name: "{{ podman_daemon_group }}"
+    system: true
+    state: present
+
+- name: Read system groups for daemon device access
+  ansible.builtin.getent:
+    database: group
+
+- name: Compute available supplementary groups for daemon user
+  ansible.builtin.set_fact:
+    _podman_daemon_sup_groups: >-
+      {{
+        (podman_daemon_extra_groups | default(['video', 'render']) | unique)
+        | select('in', ansible_facts['getent_group'].keys() | list)
+        | list
+      }}
+
+- name: Ensure non-human daemon user exists without a home directory
+  ansible.builtin.user:
+    name: "{{ podman_daemon_user }}"
+    group: "{{ podman_daemon_group }}"
+    groups: "{{ _podman_daemon_sup_groups }}"
+    append: true
+    system: true
+    shell: /sbin/nologin
+    home: "{{ podman_daemon_home | default('/nonexistent') }}"
+    create_home: false
+    state: present
+
+- name: Lookup numeric UID and GID for daemon user
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ podman_daemon_user }}"
+
+- name: Export daemon user numeric UID, GID, and supplementary device GIDs
+  ansible.builtin.set_fact:
+    podman_daemon_uid: "{{ ansible_facts['getent_passwd'][podman_daemon_user][1] }}"
+    podman_daemon_gid: "{{ ansible_facts['getent_passwd'][podman_daemon_user][2] }}"
+    podman_daemon_extra_gids: >-
+      {{
+        _podman_daemon_sup_groups
+        | map('extract', ansible_facts['getent_group'])
+        | map(attribute=1)
+        | list
+      }}

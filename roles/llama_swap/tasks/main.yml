@@ -1,5 +1,5 @@
 ---
-- name: Configure rootless Podman user and storage directories for llama-swap
+- name: Configure daemon account and storage directories for llama-swap
   ansible.builtin.include_tasks: user.yml
 
 - name: Install llama-swap binary, slot-cache runner, and vram-cleanup
@@ -11,7 +11,7 @@
 - name: Configure llama-swap YAML
   ansible.builtin.include_tasks: configure.yml
 
-- name: Configure rootless systemd user units for llama-swap
+- name: Configure system systemd units for llama-swap
   ansible.builtin.include_tasks: systemd.yml
 
 - name: Configure firewall port for llama-swap HTTPS proxy

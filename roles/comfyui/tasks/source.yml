@@ -10,8 +10,20 @@
     dest: "{{ comfyui_app_dir }}"
     version: "{{ comfyui_version }}"
     force: false
-  become: true
-  become_user: "{{ comfyui_user }}"
+  environment:
+    GIT_CONFIG_COUNT: "1"
+    GIT_CONFIG_KEY_0: "safe.directory"
+    GIT_CONFIG_VALUE_0: "*"
+  register: _comfyui_app_git
+
+- name: Ensure ComfyUI app directory is owned by {{ comfyui_user }}
+  ansible.builtin.file:
+    path: "{{ comfyui_app_dir }}"
+    state: directory
+    owner: "{{ comfyui_user }}"
+    group: "{{ comfyui_group }}"
+    recurse: true
+  when: _comfyui_app_git is changed
 
 - name: Clone or update declarative ComfyUI custom nodes
   ansible.builtin.git:
@@ -22,9 +34,23 @@
   loop: "{{ comfyui_custom_nodes }}"
   loop_control:
     label: "{{ item.name }}"
-  become: true
-  become_user: "{{ comfyui_user }}"
+  environment:
+    GIT_CONFIG_COUNT: "1"
+    GIT_CONFIG_KEY_0: "safe.directory"
+    GIT_CONFIG_VALUE_0: "*"
+  register: _comfyui_nodes_git
   when: (comfyui_custom_nodes | length) > 0
+
+- name: Ensure ComfyUI custom_nodes directory is owned by {{ comfyui_user }}
+  ansible.builtin.file:
+    path: "{{ comfyui_custom_nodes_dir }}"
+    state: directory
+    owner: "{{ comfyui_user }}"
+    group: "{{ comfyui_group }}"
+    recurse: true
+  when:
+    - (comfyui_custom_nodes | length) > 0
+    - _comfyui_nodes_git is changed
 
 - name: Deploy extra_model_paths.yaml into ComfyUI app directory
   ansible.builtin.template:

@@ -1,5 +1,5 @@
 ---
-- name: Configure rootless Podman user and storage directories for ComfyUI
+- name: Configure daemon account and storage directories for ComfyUI
   ansible.builtin.include_tasks: user.yml
 
 - name: Clone ComfyUI, custom nodes, and deploy configuration files
@@ -8,7 +8,7 @@
 - name: Build ComfyUI ROCm Podman image
   ansible.builtin.include_tasks: build_image.yml
 
-- name: Deploy ComfyUI rootless Podman Quadlets
+- name: Deploy ComfyUI system Podman Quadlets
   ansible.builtin.include_tasks: quadlet.yml
 
 - name: Configure firewall ports for ComfyUI HTTPS proxies

@@ -60,7 +60,12 @@ models:
 {% else %}
       --device /dev/dri
 {% endif %}
-      --group-add keep-groups
+      --user {{ podman_daemon_uid }}:{{ podman_daemon_gid }}
+{% for gid in podman_daemon_extra_gids %}
+      --group-add {{ gid }}
+{% endfor %}
+      -e HOME=/tmp
+      -e XDG_CACHE_HOME=/tmp
       --security-opt label=disable
       --oom-score-adj=500
       --ulimit nofile=65536:65536

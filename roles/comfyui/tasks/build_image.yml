@@ -26,10 +26,8 @@
     mode: '0644'
   register: _comfyui_containerfile
 
-- name: Check if ComfyUI ROCm image already exists for {{ comfyui_user }}
+- name: Check if ComfyUI ROCm image already exists
   ansible.builtin.command: "podman image exists {{ comfyui_image_repo }}:{{ comfyui_image_tag }}"
-  become: true
-  become_user: "{{ comfyui_user }}"
   register: _comfyui_image_exists
   check_mode: false
   changed_when: false
@@ -37,8 +35,6 @@
 
 - name: Tag rollback image before rebuilding ComfyUI ROCm image
   ansible.builtin.command: "podman tag {{ comfyui_image_repo }}:latest {{ comfyui_image_repo }}:pre-rebuild"
-  become: true
-  become_user: "{{ comfyui_user }}"
   changed_when: false
   failed_when: false
   when:
@@ -49,7 +45,7 @@
       or (_comfyui_req_nodes is changed)
       or (_comfyui_containerfile is changed)
 
-- name: Build ComfyUI ROCm Podman image as {{ comfyui_user }}
+- name: Build ComfyUI ROCm Podman image
   ansible.builtin.command:
     cmd: >-
       podman build
@@ -57,8 +53,6 @@
       -t {{ comfyui_image_repo }}:{{ comfyui_image_tag }}
       -t {{ comfyui_image_repo }}:latest
       {{ comfyui_build_dir }}
-  become: true
-  become_user: "{{ comfyui_user }}"
   environment:
     TMPDIR: "{{ comfyui_podman_tmpdir }}"
   when: >-

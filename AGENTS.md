@@ -56,7 +56,7 @@ This document records architectural conventions, environment constraints, and cr
 - If these dummy files do not exist, `apachectl configtest` immediately fails with:
   `AH00526: Syntax error on line 101 of /etc/httpd/conf.d/ssl.conf: SSLCertificateFile: file '/etc/pki/tls/certs/localhost.crt' does not exist or is empty`
 - **Solution**: Ensure [roles/httpd/tasks/ssl.yml](roles/httpd/tasks/ssl.yml) checks for `/etc/pki/tls/certs/localhost.crt` and creates a self-signed fallback certificate using `openssl` before Apache tests or reloads.
-- **Shared Roles (`httpd`, `firewall`, `podman`)**: Service roles call `roles/httpd` (`deploy_vhost.yml` / `deploy_snippet.yml`, passing **relative** template filenames, never `{{ role_path }}/templates/...`), `roles/firewall` (`allow_ports.yml` / `trust_podman_subnet.yml`), and `roles/podman` (`base.yml`, `pull_image.yml`, `setup_rootless_user.yml`).
+- **Shared Roles (`httpd`, `firewall`, `podman`)**: Service roles call `roles/httpd` (`deploy_vhost.yml` / `deploy_snippet.yml`, passing **relative** template filenames, never `{{ role_path }}/templates/...`), `roles/firewall` (`allow_ports.yml` / `trust_podman_subnet.yml`), and `roles/podman` (`base.yml`, `pull_image.yml`, `setup_daemon_user.yml`, `setup_rootless_user.yml`).
 - **Ordering**: Apache SSL virtual hosts (`99-jellyfin.conf`, `99-nextcloud.conf`) must only be deployed **after** certificates have been created on disk in `/etc/letsencrypt/live/`. Deploying virtual hosts referencing non-existent Let's Encrypt certificates will prevent Apache from starting.
 
 ---
@@ -83,3 +83,10 @@ This document records architectural conventions, environment constraints, and cr
 - Do not depend on the `ansible.posix` collection for `firewalld` unless guaranteed to be installed in the control environment (`ansible-core` default installation does not bundle external collections).
 - Use `ansible.builtin.command` with `firewall-cmd` (for RedHat/Fedora) and `ufw` (for Debian/Ubuntu) with check/query commands to ensure idempotent execution without relying on `python3-firewall` bindings.
 - Both `https` (port 443) and `http` (port 80) must be opened: `http` is needed so requests to `http://...` can be redirected to `https://...` by Apache instead of timing out at the network level.
+
+---
+
+## 5. Service Ownership & Systemd Policy
+
+- **Non-human daemon accounts:** Run systemd units (`/etc/systemd/system/`) and Podman Quadlets (`/etc/containers/systemd/`) from `root`. Create daemon users via `roles/podman/tasks/setup_daemon_user.yml` (`system: true`, `shell: /sbin/nologin`, `home: /nonexistent`, `create_home: false`, no `loginctl enable-linger`, no `subuid`/`subgid`). Drop privileges inside containers via `User=` / `Group=` / `GroupAdd=` (Quadlet) or `--user` / `--group-add` (`podman run`), and set container `HOME` to a writable path (`/cache/xdg` or `/tmp`).
+- **Real human-user services:** Run via system `/etc/systemd/system/*.service` with `User=<human>`, `Group=<group>`, `Delegate=yes`, `Wants=user@<uid>.service`, `After=user@<uid>.service`, `Environment=XDG_RUNTIME_DIR=/run/user/<uid>`, and `Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/<uid>/bus` (using `roles/podman/tasks/setup_rootless_user.yml` when rootless Podman is required).

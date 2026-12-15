@@ -4,21 +4,20 @@
     name: podman
     tasks_from: base.yml
 
-- name: Ensure rootless Podman user {{ llama_swap_user }} is configured
+- name: Ensure non-human daemon user {{ llama_swap_user }} is configured
   ansible.builtin.include_role:
     name: podman
-    tasks_from: setup_rootless_user.yml
+    tasks_from: setup_daemon_user.yml
   vars:
-    podman_rootless_user: "{{ llama_swap_user }}"
-    podman_rootless_group: "{{ llama_swap_group }}"
-    podman_rootless_home: "{{ llama_swap_home }}"
+    podman_daemon_user: "{{ llama_swap_user }}"
+    podman_daemon_group: "{{ llama_swap_group }}"
 
 - name: Ensure llama-swap config directory exists
   ansible.builtin.file:
-    path: "{{ llama_swap_home }}/.config/llama-swap"
+    path: "{{ llama_swap_config_dir }}"
     state: directory
-    owner: "{{ llama_swap_user }}"
-    group: "{{ llama_swap_group }}"
+    owner: root
+    group: root
     mode: '0755'
 
 - name: Ensure llama-swap data subdirectories exist (without modifying {{ llama_swap_data_root }} submounts)
@@ -31,7 +30,14 @@
   loop:
     - "{{ llama_swap_models_dir }}"
     - "{{ llama_swap_slot_cache_dir }}"
-    - "{{ llama_swap_podman_tmpdir }}"
+
+- name: Ensure llama-swap Podman build tmpdir exists
+  ansible.builtin.file:
+    path: "{{ llama_swap_podman_tmpdir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
 
 - name: Ensure per-model slot-cache directories exist
   ansible.builtin.file:
