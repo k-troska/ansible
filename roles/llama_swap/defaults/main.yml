@@ -18,7 +18,7 @@ llama_swap_vram_cleanup_path: "/usr/local/bin/vram-cleanup"
 llama_swap_vram_cleanup_config_path: "/etc/vram-cleanup.json"
 
 # llama.cpp container images (built on-host for target GPU architecture)
-llama_swap_llama_ref: "527b67126edabbaec810786ef4ffa98046f6e7b0"
+llama_swap_llama_ref: "08c00f2becc85024ef5cb4d705e402bf9a65b0a0"
 llama_swap_amdgpu_target: "gfx1201"
 llama_swap_rocm_base_image: "localhost/llama-rocm:10.2-{{ llama_swap_amdgpu_target }}"
 llama_swap_rocm_image: "localhost/llama-rocm:1.1.0"
