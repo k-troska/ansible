@@ -66,6 +66,9 @@ models:
 {% endfor %}
       -e HOME=/tmp
       -e XDG_CACHE_HOME=/tmp
+{% for env_k, env_v in (model.env | default({})).items() %}
+      -e {{ env_k }}={{ env_v }}
+{% endfor %}
       --security-opt label=disable
       --oom-score-adj=500
       --ulimit nofile=65536:65536
