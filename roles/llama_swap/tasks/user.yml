@@ -46,10 +46,9 @@
     owner: "{{ llama_swap_user }}"
     group: "{{ llama_swap_group }}"
     mode: '0755'
-  loop: "{{ llama_swap_models }}"
+  loop: "{{ _llama_swap_active_models }}"
   loop_control:
     label: "{{ item.cache_subdir }}"
-  when: (item.cache_subdir | default('') | length) > 0
 
 - name: Ensure llama-swap image build directory exists
   ansible.builtin.file:

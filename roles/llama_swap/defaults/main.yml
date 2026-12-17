@@ -43,9 +43,12 @@ llama_swap_global_ttl: 3600
 llama_swap_unload_timeout: 120
 llama_swap_cache_save_interval: "15m"
 
-# Declarative swap groups and models (defined per host in host_vars/)
+# Declarative swap groups, shared files, models, and retired models (per host in host_vars/)
 llama_swap_groups: {}
+llama_swap_shared_files: {}
 llama_swap_models: []
+llama_swap_removed_models: []
+llama_swap_removed_models_cleanup: true
 
 # Firewall & Apache httpd reverse proxy
 llama_swap_configure_firewall: true

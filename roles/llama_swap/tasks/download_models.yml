@@ -1,9 +1,4 @@
 ---
-- name: Collect declared model download and symlink entries
-  ansible.builtin.set_fact:
-    _llama_swap_model_downloads: "{{ llama_swap_models | map(attribute='downloads', default=[]) | flatten }}"
-    _llama_swap_model_symlinks: "{{ llama_swap_models | map(attribute='symlinks', default=[]) | flatten }}"
-
 - name: Ensure model target directories exist
   ansible.builtin.file:
     path: "{{ (llama_swap_models_dir ~ '/' ~ item) | dirname }}"
@@ -11,7 +6,7 @@
     owner: "{{ llama_swap_user }}"
     group: "{{ llama_swap_group }}"
     mode: '0755'
-  loop: "{{ (_llama_swap_model_downloads | map(attribute='dest') | list + _llama_swap_model_symlinks | map(attribute='dest') | list) | unique }}"
+  loop: "{{ (_llama_swap_all_downloads | map(attribute='dest') | list + _llama_swap_model_symlinks | map(attribute='dest') | list) | unique }}"
 
 - name: Download missing model weights (resumable, verified atomic rename)
   ansible.builtin.command:
@@ -31,7 +26,7 @@
   environment:
     HF_TOKEN: "{{ llama_swap_hf_token }}"
   no_log: "{{ (llama_swap_hf_token | length) > 0 }}"
-  loop: "{{ _llama_swap_model_downloads }}"
+  loop: "{{ _llama_swap_all_downloads }}"
   loop_control:
     label: "{{ item.dest }}"
 

@@ -1,0 +1,217 @@
+---
+# Normalize active and retired model entries into one canonical internal shape.
+# Both the `container:` mapping and legacy flat container keys are accepted so
+# existing inventories keep working while new entries use the documented schema.
+- name: Initialize normalized llama-swap model facts
+  ansible.builtin.set_fact:
+    _llama_swap_active_models: []
+    _llama_swap_normalized_removed_models: []
+  tags:
+    - llama_swap_models
+
+- name: Normalize active llama-swap models
+  ansible.builtin.set_fact:
+    _llama_swap_active_models: "{{ _llama_swap_active_models + [_llama_swap_normalized_model] }}"
+  vars:
+    _llama_swap_container_cfg: "{{ item.container | default({}) }}"
+    _llama_swap_model_slug: "{{ item.id | lower | regex_replace('[^a-z0-9]+', '-') | regex_replace('^-+|-+$', '') }}"
+    _llama_swap_model_backend: "{{ item.backend | default(_llama_swap_container_cfg.backend | default('rocm')) }}"
+    _llama_swap_normalized_model: >-
+      {{
+        {
+          'id': item.id,
+          'display_name': item.display_name,
+          'aliases': item.aliases | default([]),
+          'backend': _llama_swap_model_backend,
+          'container_name': _llama_swap_container_cfg.name | default(item.container_name | default('llama-swap-' ~ _llama_swap_model_slug)),
+          'cache_subdir': _llama_swap_container_cfg.cache_subdir | default(item.cache_subdir | default(_llama_swap_model_slug)),
+          'image': _llama_swap_container_cfg.image | default(item.image | default('')),
+          'slots': _llama_swap_container_cfg.slots | default(item.slots | default(1)) | int,
+          'env': _llama_swap_container_cfg.env | default(item.env | default({})),
+          'min_tokens': _llama_swap_container_cfg.min_tokens | default(item.min_tokens | default(2048)) | int,
+          'wait_busy': _llama_swap_container_cfg.wait_busy | default(item.wait_busy | default(20)) | int,
+          'save_timeout': _llama_swap_container_cfg.save_timeout | default(item.save_timeout | default(80)) | int,
+          'stop_timeout': _llama_swap_container_cfg.stop_timeout | default(item.stop_timeout | default(15)) | int,
+          'llama_args': item.llama_args | default([]),
+          'shared_files': item.shared_files | default([]),
+          'downloads': item.downloads | default([]),
+          'symlinks': item.symlinks | default([])
+        }
+      }}
+  loop: "{{ llama_swap_models }}"
+  loop_control:
+    label: "{{ item.id | default('?') }}"
+  tags:
+    - llama_swap_models
+
+- name: Normalize retired llama-swap models
+  ansible.builtin.set_fact:
+    _llama_swap_normalized_removed_models: "{{ _llama_swap_normalized_removed_models + [_llama_swap_normalized_model] }}"
+  vars:
+    _llama_swap_container_cfg: "{{ item.container | default({}) }}"
+    _llama_swap_model_slug: "{{ item.id | lower | regex_replace('[^a-z0-9]+', '-') | regex_replace('^-+|-+$', '') }}"
+    _llama_swap_model_backend: "{{ item.backend | default(_llama_swap_container_cfg.backend | default('rocm')) }}"
+    _llama_swap_normalized_model: >-
+      {{
+        {
+          'id': item.id,
+          'display_name': item.display_name | default(item.id),
+          'aliases': item.aliases | default([]),
+          'backend': _llama_swap_model_backend,
+          'container_name': _llama_swap_container_cfg.name | default(item.container_name | default('llama-swap-' ~ _llama_swap_model_slug)),
+          'cache_subdir': _llama_swap_container_cfg.cache_subdir | default(item.cache_subdir | default(_llama_swap_model_slug)),
+          'image': _llama_swap_container_cfg.image | default(item.image | default('')),
+          'slots': _llama_swap_container_cfg.slots | default(item.slots | default(1)) | int,
+          'env': _llama_swap_container_cfg.env | default(item.env | default({})),
+          'min_tokens': _llama_swap_container_cfg.min_tokens | default(item.min_tokens | default(2048)) | int,
+          'wait_busy': _llama_swap_container_cfg.wait_busy | default(item.wait_busy | default(20)) | int,
+          'save_timeout': _llama_swap_container_cfg.save_timeout | default(item.save_timeout | default(80)) | int,
+          'stop_timeout': _llama_swap_container_cfg.stop_timeout | default(item.stop_timeout | default(15)) | int,
+          'llama_args': item.llama_args | default([]),
+          'shared_files': item.shared_files | default([]),
+          'downloads': item.downloads | default([]),
+          'symlinks': item.symlinks | default([])
+        }
+      }}
+  loop: "{{ llama_swap_removed_models }}"
+  loop_control:
+    label: "{{ item.id | default('?') }}"
+  tags:
+    - llama_swap_models
+
+- name: Collect resolved llama-swap model identity and shared-reference facts
+  ansible.builtin.set_fact:
+    _llama_swap_active_model_ids: "{{ _llama_swap_active_models | map(attribute='id') | list }}"
+    _llama_swap_removed_model_ids: "{{ _llama_swap_normalized_removed_models | map(attribute='id') | list }}"
+    _llama_swap_active_container_names: "{{ _llama_swap_active_models | map(attribute='container_name') | list }}"
+    _llama_swap_active_cache_subdirs: "{{ _llama_swap_active_models | map(attribute='cache_subdir') | unique | list }}"
+    _llama_swap_referenced_shared_keys: "{{ _llama_swap_active_models | map(attribute='shared_files') | flatten | unique | list }}"
+    _llama_swap_model_downloads: "{{ _llama_swap_active_models | map(attribute='downloads') | flatten | list }}"
+    _llama_swap_model_symlinks: "{{ _llama_swap_active_models | map(attribute='symlinks') | flatten | list }}"
+  tags:
+    - llama_swap_models
+
+- name: Validate active llama-swap models reference defined shared files
+  ansible.builtin.assert:
+    that:
+      - (_llama_swap_referenced_shared_keys | difference(llama_swap_shared_files.keys() | list)) | length == 0
+    fail_msg: >-
+      Unknown llama_swap_shared_files key(s):
+      {{ _llama_swap_referenced_shared_keys | difference(llama_swap_shared_files.keys() | list) | join(', ') }}.
+    quiet: true
+  tags:
+    - llama_swap_models
+
+- name: Collect resolved llama-swap shared download and destination facts
+  ansible.builtin.set_fact:
+    _llama_swap_shared_downloads: "{{ _llama_swap_referenced_shared_keys | map('extract', llama_swap_shared_files) | list }}"
+  tags:
+    - llama_swap_models
+
+- name: Collect combined llama-swap download and destination facts
+  ansible.builtin.set_fact:
+    _llama_swap_all_downloads: "{{ _llama_swap_shared_downloads + _llama_swap_model_downloads }}"
+    _llama_swap_declared_download_dests: "{{ (_llama_swap_shared_downloads + _llama_swap_model_downloads) | map(attribute='dest') | list }}"
+    _llama_swap_active_download_dests: "{{ (_llama_swap_shared_downloads + _llama_swap_model_downloads) | map(attribute='dest') | unique | list }}"
+    _llama_swap_active_symlink_dests: "{{ _llama_swap_model_symlinks | map(attribute='dest') | unique | list }}"
+  tags:
+    - llama_swap_models
+
+- name: Validate normalized llama-swap model definitions
+  ansible.builtin.assert:
+    that:
+      - _llama_swap_active_model_ids | length == (_llama_swap_active_model_ids | unique | length)
+      - _llama_swap_active_container_names | length == (_llama_swap_active_container_names | unique | length)
+      - _llama_swap_active_cache_subdirs | length == (_llama_swap_active_cache_subdirs | unique | length)
+      - _llama_swap_active_model_ids | intersect(_llama_swap_removed_model_ids) | length == 0
+      - (_llama_swap_referenced_shared_keys | difference(llama_swap_shared_files.keys() | list)) | length == 0
+      - _llama_swap_declared_download_dests | length == (_llama_swap_declared_download_dests | unique | length)
+    fail_msg: >-
+      Invalid llama-swap model configuration: check duplicate model ids/container
+      names/cache_subdirs, active-vs-removed overlap, undefined shared_files
+      references, or duplicate download destinations.
+    quiet: true
+  tags:
+    - llama_swap_models
+
+- name: Validate active llama-swap model fields
+  ansible.builtin.assert:
+    that:
+      - item.id is string and (item.id | length) > 0
+      - item.display_name is string and (item.display_name | length) > 0
+      - item.backend in ['rocm', 'vulkan']
+      - (item.llama_args | default([]) | length) > 0
+    fail_msg: "Model {{ item.id | default('?') }} must define id, display_name, backend (rocm|vulkan), and non-empty llama_args."
+    quiet: true
+  loop: "{{ _llama_swap_active_models }}"
+  loop_control:
+    label: "{{ item.id | default('?') }}"
+  tags:
+    - llama_swap_models
+
+- name: Validate normalized container names and cache paths
+  ansible.builtin.assert:
+    that:
+      - item.container_name is string and (item.container_name | length) > 0
+      - item.cache_subdir is string and (item.cache_subdir | length) > 0
+      - not (item.cache_subdir | string).startswith('/')
+      - ('/../' not in ('/' ~ (item.cache_subdir | string)))
+    fail_msg: "Model {{ item.id | default('?') }} has an invalid container name or cache_subdir."
+    quiet: true
+  loop: "{{ _llama_swap_active_models + _llama_swap_normalized_removed_models }}"
+  loop_control:
+    label: "{{ item.id | default('?') }}"
+  tags:
+    - llama_swap_models
+
+- name: Validate shared file definitions
+  ansible.builtin.assert:
+    that:
+      - item.value is mapping
+      - (item.value.url | default('') | length) > 0
+      - (item.value.dest | default('') | length) > 0
+      - not (item.value.dest | default('/') | string).startswith('/')
+      - ('/../' not in ('/' ~ (item.value.dest | default('') | string)))
+    fail_msg: "Shared file {{ item.key }} must define a URL and a relative dest path without '..'."
+    quiet: true
+  loop: "{{ llama_swap_shared_files | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  tags:
+    - llama_swap_models
+
+- name: Validate model download and symlink paths
+  ansible.builtin.assert:
+    that:
+      - item is mapping
+      - (item.dest | default('') | length) > 0
+      - not (item.dest | string).startswith('/')
+      - ('/../' not in ('/' ~ (item.dest | string)))
+    fail_msg: "Download/symlink entries must define a relative dest path without '..'."
+    quiet: true
+  loop: >-
+    {{
+      (_llama_swap_active_models | map(attribute='downloads') | flatten)
+      + (_llama_swap_active_models | map(attribute='symlinks') | flatten)
+      + (_llama_swap_normalized_removed_models | map(attribute='downloads') | flatten)
+      + (_llama_swap_normalized_removed_models | map(attribute='symlinks') | flatten)
+    }}
+  loop_control:
+    label: "{{ item.dest | default('?') }}"
+  tags:
+    - llama_swap_models
+
+- name: Validate llama-swap group members reference active models
+  ansible.builtin.assert:
+    that:
+      - (item.value.members | default([]) | difference(_llama_swap_active_model_ids)) | length == 0
+    fail_msg: >-
+      Group {{ item.key }} references unknown or retired model(s):
+      {{ item.value.members | default([]) | difference(_llama_swap_active_model_ids) | join(', ') }}.
+      Update llama_swap_groups when moving a model to llama_swap_removed_models.
+    quiet: true
+  loop: "{{ llama_swap_groups | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+  tags:
+    - llama_swap_models

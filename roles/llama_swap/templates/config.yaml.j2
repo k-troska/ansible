@@ -22,18 +22,18 @@ groups:
 
 {% endif %}
 models:
-{% if llama_swap_models | length == 0 %}
+{% if _llama_swap_active_models | length == 0 %}
   {}
 {% else %}
-{% for model in llama_swap_models %}
-{% set is_rocm = (model.backend | default('rocm')) == 'rocm' %}
-{% set image_ref = model.image | default(llama_swap_rocm_image if is_rocm else llama_swap_vulkan_image) %}
+{% for model in _llama_swap_active_models %}
+{% set is_rocm = model.backend == 'rocm' %}
+{% set image_ref = model.image if (model.image | default('') | length > 0) else (llama_swap_rocm_image if is_rocm else llama_swap_vulkan_image) %}
 {% set cache_dir = llama_swap_slot_cache_dir ~ '/' ~ model.cache_subdir %}
   {{ model.id | to_json }}:
     name: {{ model.display_name | to_json }}
     proxy: "http://127.0.0.1:${PORT}"
     checkEndpoint: /health
-{% if model.aliases | default([]) | length > 0 %}
+{% if model.aliases | length > 0 %}
     aliases:
 {% for alias in model.aliases %}
       - {{ alias | to_json }}
@@ -44,8 +44,8 @@ models:
       --port ${PORT}
       --container {{ model.container_name }}
       --cache-dir {{ cache_dir }}
-      --slots {{ model.slots | default(1) | int }}
-      --min-tokens {{ model.min_tokens | default(2048) | int }}
+      --slots {{ model.slots | int }}
+      --min-tokens {{ model.min_tokens | int }}
       --image {{ image_ref }}
       --
       /usr/bin/podman run --replace --rm --init
@@ -66,7 +66,7 @@ models:
 {% endfor %}
       -e HOME=/tmp
       -e XDG_CACHE_HOME=/tmp
-{% for env_k, env_v in (model.env | default({})).items() %}
+{% for env_k, env_v in model.env.items() %}
       -e {{ env_k }}={{ env_v }}
 {% endfor %}
       --security-opt label=disable
@@ -80,7 +80,7 @@ models:
       --slot-save-path /slot-cache/
       --host 0.0.0.0 --port 8080
       --metrics --slots
-    cmdStop: "{{ llama_swap_runner_path }} stop --container {{ model.container_name }} --min-tokens {{ model.min_tokens | default(2048) | int }} --wait-busy {{ model.wait_busy | default(20) | int }} --save-timeout {{ model.save_timeout | default(80) | int }} --stop-timeout {{ model.stop_timeout | default(15) | int }} --skip-unchanged"
+    cmdStop: "{{ llama_swap_runner_path }} stop --container {{ model.container_name }} --min-tokens {{ model.min_tokens | int }} --wait-busy {{ model.wait_busy | int }} --save-timeout {{ model.save_timeout | int }} --stop-timeout {{ model.stop_timeout | int }} --skip-unchanged"
 
 {% endfor %}
 {% endif %}

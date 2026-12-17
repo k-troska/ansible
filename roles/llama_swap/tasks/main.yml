@@ -1,4 +1,17 @@
 ---
+- name: Normalize and validate llama-swap model definitions
+  ansible.builtin.include_tasks: normalize_models.yml
+  tags:
+    - llama_swap_models
+
+- name: Remove files and slot caches for retired llama-swap models
+  ansible.builtin.include_tasks: remove_models.yml
+  when:
+    - llama_swap_removed_models | length > 0
+    - llama_swap_removed_models_cleanup | bool
+  tags:
+    - llama_swap_models
+
 - name: Configure daemon account and storage directories for llama-swap
   ansible.builtin.include_tasks: user.yml
 

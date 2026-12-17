@@ -1,0 +1,71 @@
+---
+# Remove downloads, symlinks, and slot-cache data for models explicitly moved to
+# `llama_swap_removed_models`, while preserving any path still used by an active model.
+- name: Compute retired llama-swap model paths
+  ansible.builtin.set_fact:
+    _llama_swap_retired_shared_keys: >-
+      {{
+        (
+          _llama_swap_normalized_removed_models | map(attribute='shared_files') | flatten | unique
+        )
+        | intersect(llama_swap_shared_files.keys() | list)
+        | difference(_llama_swap_referenced_shared_keys)
+      }}
+  tags:
+    - llama_swap_models
+
+- name: Compute retired llama-swap file, symlink, and cache lists
+  ansible.builtin.set_fact:
+    _llama_swap_retired_download_dests: >-
+      {{
+        (
+          (_llama_swap_normalized_removed_models | map(attribute='downloads') | flatten | map(attribute='dest') | list)
+          + (_llama_swap_retired_shared_keys | map('extract', llama_swap_shared_files) | map(attribute='dest') | list)
+        )
+        | unique
+        | difference(_llama_swap_active_download_dests + _llama_swap_active_symlink_dests)
+      }}
+    _llama_swap_retired_symlink_dests: >-
+      {{
+        (_llama_swap_normalized_removed_models | map(attribute='symlinks') | flatten | map(attribute='dest') | list)
+        | unique
+        | difference(_llama_swap_active_download_dests + _llama_swap_active_symlink_dests)
+      }}
+    _llama_swap_retired_cache_subdirs: >-
+      {{
+        (_llama_swap_normalized_removed_models | map(attribute='cache_subdir') | unique | list)
+        | difference(_llama_swap_active_cache_subdirs)
+      }}
+  tags:
+    - llama_swap_models
+
+- name: Remove retired model downloads and partial files
+  ansible.builtin.file:
+    path: "{{ llama_swap_models_dir }}/{{ item }}"
+    state: absent
+  loop: >-
+    {{ (_llama_swap_retired_download_dests + (_llama_swap_retired_download_dests | map('regex_replace', '$', '.part') | list)) | unique }}
+  loop_control:
+    label: "{{ item }}"
+  tags:
+    - llama_swap_models
+
+- name: Remove retired model symlinks
+  ansible.builtin.file:
+    path: "{{ llama_swap_models_dir }}/{{ item }}"
+    state: absent
+  loop: "{{ _llama_swap_retired_symlink_dests }}"
+  loop_control:
+    label: "{{ item }}"
+  tags:
+    - llama_swap_models
+
+- name: Remove retired model slot-cache directories
+  ansible.builtin.file:
+    path: "{{ llama_swap_slot_cache_dir }}/{{ item }}"
+    state: absent
+  loop: "{{ _llama_swap_retired_cache_subdirs }}"
+  loop_control:
+    label: "{{ item }}"
+  tags:
+    - llama_swap_models
