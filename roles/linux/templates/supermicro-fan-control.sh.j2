@@ -1,0 +1,203 @@
+#!/usr/bin/env bash
+# Managed by Ansible (roles/linux) -- do not edit manually.
+#
+# Supermicro IPMI temperature fan control (manual "Full" mode).
+# Reads hwmon temperatures and drives one IPMI fan zone per configured entry:
+{% for zone in linux_fan_control_zones %}
+#   zone {{ zone.zone }} ({{ zone.name }}): max of [{{ ((zone.hwmon_names | default([])) + (zone.temp_paths | default([]))) | join(', ') }}]
+#     -> {{ zone.min_duty | default(linux_fan_control_min_duty) }}% at/below {{ zone.min_temp }}C,
+#        100% at/above {{ zone.max_temp }}C
+{% endfor %}
+#
+# The Supermicro BMC clamps zone duty below 0x1e (30%), so 30% is the lowest
+# meaningful duty on every zone. Any sensor or IPMI failure forces the
+# affected zone to 100% (fail-safe); on service stop duties are pinned to 100%
+# and the BMC fan mode is restored to {{ linux_fan_control_restore_fan_mode }}.
+set -uo pipefail
+
+IPMITOOL={{ linux_fan_control_ipmitool_path | quote }}
+HWMON_ROOT={{ linux_fan_control_hwmon_root | quote }}
+POLL_INTERVAL={{ linux_fan_control_poll_interval | int }}
+DUTY_STEP={{ linux_fan_control_duty_step | int }}
+RESTORE_FAN_MODE={{ linux_fan_control_restore_fan_mode | quote }}
+
+ZONE_IDS=({{ linux_fan_control_zones | map(attribute='zone') | join(' ') }})
+ZONE_NAMES=({% for zone in linux_fan_control_zones %}{{ zone.name | quote }} {% endfor %})
+ZONE_HWMON_NAMES=({% for zone in linux_fan_control_zones %}{{ zone.hwmon_names | default([]) | join(' ') | quote }} {% endfor %})
+ZONE_TEMP_PATHS=({% for zone in linux_fan_control_zones %}{{ zone.temp_paths | default([]) | join(' ') | quote }} {% endfor %})
+ZONE_MIN_TEMPS=({% for zone in linux_fan_control_zones %}{{ zone.min_temp | int }} {% endfor %})
+ZONE_MAX_TEMPS=({% for zone in linux_fan_control_zones %}{{ zone.max_temp | int }} {% endfor %})
+ZONE_MIN_DUTIES=({% for zone in linux_fan_control_zones %}{{ zone.min_duty | default(linux_fan_control_min_duty) | int }} {% endfor %})
+
+MODE_CHANGED=0
+declare -A APPLIED
+
+log() {
+  printf '%s supermicro-fan-control: %s\n' "$(date -Is)" "$*"
+}
+
+set_duty() {
+  local zone="$1" duty="$2" hex
+  hex=$(printf '0x%02x' "$duty")
+  if ! "$IPMITOOL" raw 0x30 0x70 0x66 0x01 "$zone" "$hex" >/dev/null; then
+    log "ERROR: failed to set zone ${zone} duty ${duty}%"
+    return 1
+  fi
+  return 0
+}
+
+force_zone_100() {
+  local zone="$1"
+  if set_duty "$zone" 100; then
+    APPLIED["$zone"]=100
+  else
+    APPLIED["$zone"]=""
+  fi
+}
+
+ensure_full_mode() {
+  local mode
+  MODE_CHANGED=0
+  if ! mode=$("$IPMITOOL" raw 0x30 0x45 0x00 2>/dev/null | tr -d '[:space:]'); then
+    log "ERROR: failed to read BMC fan mode"
+    return 1
+  fi
+  if [[ "$mode" == "01" ]]; then
+    return 0
+  fi
+  log "BMC fan mode is '${mode:-unknown}', switching to Full/manual (0x01)"
+  if ! "$IPMITOOL" raw 0x30 0x45 0x01 0x01 >/dev/null; then
+    log "ERROR: failed to set BMC fan mode to Full/manual"
+    return 1
+  fi
+  MODE_CHANGED=1
+  sleep 1
+  return 0
+}
+
+# read_max_temp "<space-separated hwmon names>" "<space-separated literal temp_input paths>"
+# Resolves hwmon names via $HWMON_ROOT/*/name (temp1_input of every match),
+# prints the maximum temperature in degrees Celsius, returns 1 when no
+# configured sensor can be read.
+read_max_temp() {
+  local names="$1" paths="$2"
+  local -a files=()
+  local n f raw temp max=-999 value
+  for n in $names; do
+    for f in "$HWMON_ROOT"/hwmon*/name; do
+      [[ -r "$f" ]] || continue
+      value=$(cat "$f" 2>/dev/null) || continue
+      [[ "$value" == "$n" ]] && files+=("$(dirname "$f")/temp1_input")
+    done
+  done
+  for f in $paths; do
+    files+=("$f")
+  done
+  if (( {% raw %}${#files[@]}{% endraw %} == 0 )); then
+    log "ERROR: no sensors matched (hwmon_names='${names}' temp_paths='${paths}')"
+    return 1
+  fi
+  for f in "${files[@]}"; do
+    if ! raw=$(cat "$f" 2>/dev/null); then
+      log "ERROR: failed to read temperature sensor: ${f}"
+      return 1
+    fi
+    raw="${raw//[[:space:]]/}"
+    if [[ ! "$raw" =~ ^-?[0-9]+$ ]]; then
+      log "ERROR: invalid temperature value '${raw}' from ${f}"
+      return 1
+    fi
+    # temp1_input is millidegrees Celsius; round to the nearest degree.
+    if (( raw >= 0 )); then
+      temp=$(( (raw + 500) / 1000 ))
+    else
+      temp=$(( (raw - 500) / 1000 ))
+    fi
+    if (( temp < -20 || temp > 150 )); then
+      log "ERROR: implausible temperature ${temp}C from ${f}"
+      return 1
+    fi
+    if (( temp > max )); then
+      max=$temp
+    fi
+  done
+  printf '%s\n' "$max"
+}
+
+# compute_duty <temp> <min_temp> <max_temp> <min_duty>
+compute_duty() {
+  local temp="$1" min_temp="$2" max_temp="$3" min_duty="$4"
+  local span=$(( max_temp - min_temp )) duty
+  if (( temp >= max_temp )); then
+    duty=100
+  elif (( temp <= min_temp || span <= 0 )); then
+    duty=$min_duty
+  else
+    duty=$(( min_duty + (temp - min_temp) * (100 - min_duty) / span ))
+    # Quantize to DUTY_STEP plateaus to avoid fan-speed hunting.
+    duty=$(( duty / DUTY_STEP * DUTY_STEP ))
+    if (( duty < min_duty )); then
+      duty=$min_duty
+    fi
+  fi
+  printf '%s\n' "$duty"
+}
+
+restore_fans() {
+  local zone
+  for zone in "${ZONE_IDS[@]}"; do
+    "$IPMITOOL" raw 0x30 0x70 0x66 0x01 "$zone" 0x64 >/dev/null 2>&1 || true
+  done
+  if [[ -n "$RESTORE_FAN_MODE" ]]; then
+    "$IPMITOOL" raw 0x30 0x45 0x01 "$RESTORE_FAN_MODE" >/dev/null 2>&1 || true
+  fi
+}
+
+if [[ "${1:-}" == "--restore" ]]; then
+  restore_fans
+  exit 0
+fi
+
+shutdown() {
+  trap - EXIT INT TERM
+  log "stopping; pinning zones (${ZONE_IDS[*]}) to 100% and restoring BMC fan mode ${RESTORE_FAN_MODE:-unchanged}"
+  restore_fans
+}
+trap 'shutdown; exit 0' INT TERM
+trap shutdown EXIT
+
+while true; do
+  if ! ensure_full_mode; then
+    log "ERROR: unable to ensure manual fan mode; forcing all zones (${ZONE_IDS[*]}) to 100% (fail-safe)"
+    for zone in "${ZONE_IDS[@]}"; do
+      force_zone_100 "$zone"
+    done
+  else
+    if (( MODE_CHANGED == 1 )); then
+      # The BMC may have overridden duty after switching back to Full mode.
+      APPLIED=()
+    fi
+    for i in "${!ZONE_IDS[@]}"; do
+      zone="${ZONE_IDS[$i]}"
+      name="${ZONE_NAMES[$i]}"
+      if temp=$(read_max_temp "${ZONE_HWMON_NAMES[$i]}" "${ZONE_TEMP_PATHS[$i]}"); then
+        duty=$(compute_duty "$temp" "${ZONE_MIN_TEMPS[$i]}" "${ZONE_MAX_TEMPS[$i]}" "${ZONE_MIN_DUTIES[$i]}")
+        if [[ "$duty" != "${APPLIED[$zone]:-}" ]]; then
+          if set_duty "$zone" "$duty"; then
+            log "zone ${zone} (${name}) duty=${duty}% max_temp=${temp}C"
+            APPLIED["$zone"]="$duty"
+          else
+            log "ERROR: zone ${zone} (${name}) duty=${duty}% failed to apply; forcing 100% (fail-safe)"
+            force_zone_100 "$zone"
+          fi
+        fi
+      else
+        log "ERROR: zone ${zone} (${name}) temperature read failed; forcing 100% (fail-safe)"
+        force_zone_100 "$zone"
+      fi
+    done
+  fi
+
+  sleep "$POLL_INTERVAL" &
+  wait $! || true
+done

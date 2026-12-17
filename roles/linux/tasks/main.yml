@@ -9,6 +9,9 @@
   ansible.builtin.include_tasks: gpu_power_cap.yml
   when: linux_gpu_power_cap_enabled | bool
 
+- name: Manage drive-temperature IPMI fan control when enabled
+  ansible.builtin.include_tasks: fan_control.yml
+
 - name: Configure default system editor (RedHat-family only)
   ansible.builtin.include_tasks: editor.yml
   when:

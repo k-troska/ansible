@@ -1,0 +1,72 @@
+---
+- name: Install ipmitool for drive-temperature fan control
+  ansible.builtin.package:
+    name: "{{ linux_fan_control_ipmitool_package }}"
+    state: present
+  when: linux_fan_control_enabled | bool
+
+- name: Deploy drive-temperature fan control script and systemd unit
+  when: linux_fan_control_enabled | bool
+  block:
+    - name: Deploy drive-temperature fan control script
+      ansible.builtin.template:
+        src: supermicro-fan-control.sh.j2
+        dest: "{{ linux_fan_control_script_path }}"
+        owner: root
+        group: root
+        mode: '0755'
+      register: linux_fan_control_script
+
+    - name: Deploy drive-temperature fan control systemd unit
+      ansible.builtin.template:
+        src: supermicro-fan-control.service.j2
+        dest: "/etc/systemd/system/{{ linux_fan_control_service_name }}"
+        owner: root
+        group: root
+        mode: '0644'
+      register: linux_fan_control_unit
+
+    - name: Reload systemd daemon after fan control unit change
+      ansible.builtin.systemd:
+        daemon_reload: true
+      when: linux_fan_control_unit is changed
+
+    - name: Ensure drive-temperature fan control service is enabled and running
+      ansible.builtin.systemd:
+        name: "{{ linux_fan_control_service_name }}"
+        enabled: true
+        state: "{{ 'restarted' if (linux_fan_control_script is changed or linux_fan_control_unit is changed) else 'started' }}"
+      when: not (ansible_check_mode and linux_fan_control_unit is changed)
+
+- name: Remove drive-temperature fan control when disabled
+  when: not (linux_fan_control_enabled | bool)
+  block:
+    - name: Check for deployed drive-temperature fan control files
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "/etc/systemd/system/{{ linux_fan_control_service_name }}"
+        - "{{ linux_fan_control_script_path }}"
+      register: linux_fan_control_files
+
+    - name: Disable and stop drive-temperature fan control service
+      ansible.builtin.systemd:
+        name: "{{ linux_fan_control_service_name }}"
+        enabled: false
+        state: stopped
+      when: linux_fan_control_files.results[0].stat.exists
+
+    - name: Remove drive-temperature fan control unit and script
+      ansible.builtin.file:
+        path: "{{ item.stat.path }}"
+        state: absent
+      loop: "{{ linux_fan_control_files.results }}"
+      loop_control:
+        label: "{{ item.item | default('') }}"
+      when: item.stat.exists
+      register: linux_fan_control_removed
+
+    - name: Reload systemd daemon after fan control removal
+      ansible.builtin.systemd:
+        daemon_reload: true
+      when: linux_fan_control_removed is changed

@@ -1,0 +1,13 @@
+[Unit]
+Description=Supermicro IPMI temperature fan control ({% for zone in linux_fan_control_zones %}zone {{ zone.zone }}={{ zone.name }}{% if not loop.last %}, {% endif %}{% endfor %})
+After=multi-user.target
+
+[Service]
+Type=simple
+ExecStart={{ linux_fan_control_script_path }}
+ExecStopPost=-{{ linux_fan_control_script_path }} --restore
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

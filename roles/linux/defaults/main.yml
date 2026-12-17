@@ -24,6 +24,41 @@ linux_gpu_power_cap_service_name: "gpu-power-cap.service"
 linux_gpu_power_cap_pci_device_id: "0x7551"
 linux_gpu_power_cap_microwatts: 210000000
 
+# Supermicro IPMI temperature fan control (opt-in per host; Supermicro BMCs
+# only: uses the 0x30 0x70 0x66 zone-duty and 0x30 0x45 fan-mode raw commands).
+# Each entry in linux_fan_control_zones drives one IPMI fan zone (0 = FAN1-FAN5
+# CPU zone, 1 = FANA/FANB peripheral zone on H12SSL-class boards) from the
+# maximum temperature of every hwmon device whose `name` matches `hwmon_names`
+# (e.g. `nvme`, `k10temp`); hwmon indices may shift across boots, names do not.
+# Duty ramps linearly from min_duty at min_temp to 100% at max_temp, is
+# quantized to duty_step plateaus, and fails safe to 100% on sensor/IPMI
+# errors. The BMC clamps duty below 0x1e (30%), so min_duty must stay >= 30.
+# On service stop the script pins all managed zones to 100% and restores the
+# BMC fan mode to linux_fan_control_restore_fan_mode (0x04 = Heavy IO).
+linux_fan_control_enabled: false
+linux_fan_control_service_name: "supermicro-fan-control.service"
+linux_fan_control_script_path: "/usr/local/bin/supermicro-fan-control.sh"
+linux_fan_control_ipmitool_package: "ipmitool"
+linux_fan_control_ipmitool_path: "/usr/bin/ipmitool"
+linux_fan_control_hwmon_root: "/sys/class/hwmon"
+linux_fan_control_poll_interval: 30
+linux_fan_control_duty_step: 5
+linux_fan_control_min_duty: 30
+linux_fan_control_restore_fan_mode: "0x04"
+linux_fan_control_zones:
+  - name: cpu
+    zone: 0
+    hwmon_names:
+      - k10temp
+    min_temp: 45
+    max_temp: 80
+  - name: nvme
+    zone: 1
+    hwmon_names:
+      - nvme
+    min_temp: 40
+    max_temp: 72
+
 # Default system editor on RedHat-family hosts (replaces nano-default-editor)
 linux_default_editor_enabled: true
 linux_default_editor_package: "vim-default-editor"
