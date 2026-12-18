@@ -33,8 +33,9 @@ linux_gpu_power_cap_microwatts: 210000000
 # Duty ramps linearly from min_duty at min_temp to 100% at max_temp, is
 # quantized to duty_step plateaus, and fails safe to 100% on sensor/IPMI
 # errors. The BMC clamps duty below 0x1e (30%), so min_duty must stay >= 30.
-# On service stop the script pins all managed zones to 100% and restores the
-# BMC fan mode to linux_fan_control_restore_fan_mode (0x04 = Heavy IO).
+# On service stop the script restores the BMC fan mode to
+# linux_fan_control_restore_fan_mode (0x00 = Standard), leaving fan control
+# to the BMC instead of pinning zone duties.
 linux_fan_control_enabled: false
 linux_fan_control_service_name: "supermicro-fan-control.service"
 linux_fan_control_script_path: "/usr/local/bin/supermicro-fan-control.sh"
@@ -43,8 +44,11 @@ linux_fan_control_ipmitool_path: "/usr/bin/ipmitool"
 linux_fan_control_hwmon_root: "/sys/class/hwmon"
 linux_fan_control_poll_interval: 30
 linux_fan_control_duty_step: 5
+# Wait this long at service start for /dev/ipmi0 (ipmi_si can initialize
+# long after boot) before exiting; systemd restarts the service.
+linux_fan_control_ipmi_ready_timeout: 300
 linux_fan_control_min_duty: 30
-linux_fan_control_restore_fan_mode: "0x04"
+linux_fan_control_restore_fan_mode: "0x00"
 linux_fan_control_zones:
   - name: cpu
     zone: 0
@@ -56,8 +60,9 @@ linux_fan_control_zones:
     zone: 1
     hwmon_names:
       - nvme
-    min_temp: 40
-    max_temp: 72
+    # Hold FANA/FANB at the 30% minimum through 55 C, then ramp to 100% at 70 C.
+    min_temp: 55
+    max_temp: 70
 
 # Default system editor on RedHat-family hosts (replaces nano-default-editor)
 linux_default_editor_enabled: true

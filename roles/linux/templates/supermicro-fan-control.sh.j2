@@ -10,9 +10,14 @@
 {% endfor %}
 #
 # The Supermicro BMC clamps zone duty below 0x1e (30%), so 30% is the lowest
-# meaningful duty on every zone. Any sensor or IPMI failure forces the
-# affected zone to 100% (fail-safe); on service stop duties are pinned to 100%
-# and the BMC fan mode is restored to {{ linux_fan_control_restore_fan_mode }}.
+# meaningful duty on every zone. The BMC may silently override duties right
+# after a fan-mode switch, so every zone duty is read back after writing and
+# re-verified on every polling cycle (self-healing). At startup the script
+# waits up to {{ linux_fan_control_ipmi_ready_timeout }}s for the IPMI device
+# (/dev/ipmi0 can appear long after boot). Any sensor or IPMI failure forces
+# the affected zone to 100% (fail-safe). On service stop the BMC fan mode is
+# restored to {{ linux_fan_control_restore_fan_mode }} (Standard by default),
+# leaving fan control to the BMC.
 set -uo pipefail
 
 IPMITOOL={{ linux_fan_control_ipmitool_path | quote }}
@@ -20,6 +25,7 @@ HWMON_ROOT={{ linux_fan_control_hwmon_root | quote }}
 POLL_INTERVAL={{ linux_fan_control_poll_interval | int }}
 DUTY_STEP={{ linux_fan_control_duty_step | int }}
 RESTORE_FAN_MODE={{ linux_fan_control_restore_fan_mode | quote }}
+IPMI_READY_TIMEOUT={{ linux_fan_control_ipmi_ready_timeout | int }}
 
 ZONE_IDS=({{ linux_fan_control_zones | map(attribute='zone') | join(' ') }})
 ZONE_NAMES=({% for zone in linux_fan_control_zones %}{{ zone.name | quote }} {% endfor %})
@@ -29,35 +35,57 @@ ZONE_MIN_TEMPS=({% for zone in linux_fan_control_zones %}{{ zone.min_temp | int 
 ZONE_MAX_TEMPS=({% for zone in linux_fan_control_zones %}{{ zone.max_temp | int }} {% endfor %})
 ZONE_MIN_DUTIES=({% for zone in linux_fan_control_zones %}{{ zone.min_duty | default(linux_fan_control_min_duty) | int }} {% endfor %})
 
-MODE_CHANGED=0
-declare -A APPLIED
-
 log() {
   printf '%s supermicro-fan-control: %s\n' "$(date -Is)" "$*"
 }
 
-set_duty() {
-  local zone="$1" duty="$2" hex
-  hex=$(printf '0x%02x' "$duty")
-  if ! "$IPMITOOL" raw 0x30 0x70 0x66 0x01 "$zone" "$hex" >/dev/null; then
-    log "ERROR: failed to set zone ${zone} duty ${duty}%"
+ipmi_available() {
+  "$IPMITOOL" raw 0x30 0x45 0x00 >/dev/null 2>&1
+}
+
+# read_duty <zone> -- prints the zone duty as decimal percent, or fails.
+read_duty() {
+  local zone="$1" raw
+  if ! raw=$("$IPMITOOL" raw 0x30 0x70 0x66 0x00 "$zone" 2>/dev/null | tr -d '[:space:]'); then
     return 1
   fi
-  return 0
+  raw=${raw#0x}
+  raw=${raw#0X}
+  if [[ ! "$raw" =~ ^[0-9a-fA-F]{1,2}$ ]]; then
+    return 1
+  fi
+  printf '%d\n' "$((16#$raw))"
+}
+
+# set_duty writes the duty and verifies it via read-back with retries: the
+# BMC silently overrides duty writes for a short window after a fan-mode
+# switch (observed on this H12SSL-i: duties written right after switching
+# to Full mode are silently reset to 100%).
+set_duty() {
+  local zone="$1" duty="$2" hex current attempt
+  hex=$(printf '0x%02x' "$duty")
+  for attempt in 1 2 3; do
+    if ! "$IPMITOOL" raw 0x30 0x70 0x66 0x01 "$zone" "$hex" >/dev/null; then
+      log "ERROR: failed to write zone ${zone} duty ${duty}% (attempt ${attempt}/3)"
+      sleep 1
+      continue
+    fi
+    sleep 1
+    if current=$(read_duty "$zone") && (( current == duty )); then
+      return 0
+    fi
+    log "WARNING: zone ${zone} duty read-back ${current:-unreadable}% != requested ${duty}% (attempt ${attempt}/3)"
+  done
+  return 1
 }
 
 force_zone_100() {
   local zone="$1"
-  if set_duty "$zone" 100; then
-    APPLIED["$zone"]=100
-  else
-    APPLIED["$zone"]=""
-  fi
+  "$IPMITOOL" raw 0x30 0x70 0x66 0x01 "$zone" 0x64 >/dev/null 2>&1 || true
 }
 
 ensure_full_mode() {
   local mode
-  MODE_CHANGED=0
   if ! mode=$("$IPMITOOL" raw 0x30 0x45 0x00 2>/dev/null | tr -d '[:space:]'); then
     log "ERROR: failed to read BMC fan mode"
     return 1
@@ -70,8 +98,8 @@ ensure_full_mode() {
     log "ERROR: failed to set BMC fan mode to Full/manual"
     return 1
   fi
-  MODE_CHANGED=1
-  sleep 1
+  # Give the BMC a moment to finish applying the mode switch.
+  sleep 2
   return 0
 }
 
@@ -144,10 +172,7 @@ compute_duty() {
 }
 
 restore_fans() {
-  local zone
-  for zone in "${ZONE_IDS[@]}"; do
-    "$IPMITOOL" raw 0x30 0x70 0x66 0x01 "$zone" 0x64 >/dev/null 2>&1 || true
-  done
+  # Let the BMC manage fan duties again; do not pin zones to 100% on exit.
   if [[ -n "$RESTORE_FAN_MODE" ]]; then
     "$IPMITOOL" raw 0x30 0x45 0x01 "$RESTORE_FAN_MODE" >/dev/null 2>&1 || true
   fi
@@ -158,9 +183,24 @@ if [[ "${1:-}" == "--restore" ]]; then
   exit 0
 fi
 
+# The ipmi_si kernel module can create /dev/ipmi0 well after boot; wait for
+# the BMC to answer instead of fail-safing to 100% against a missing device.
+# On timeout exit non-zero so systemd (Restart=on-failure) retries.
+waited=0
+while ! ipmi_available; do
+  if (( waited >= IPMI_READY_TIMEOUT )); then
+    log "ERROR: IPMI interface not usable after ${IPMI_READY_TIMEOUT}s; exiting for systemd restart"
+    exit 1
+  fi
+  log "IPMI interface not ready yet; retrying in 5s (waited ${waited}/${IPMI_READY_TIMEOUT}s)"
+  sleep 5 &
+  wait $! || true
+  waited=$(( waited + 5 ))
+done
+
 shutdown() {
   trap - EXIT INT TERM
-  log "stopping; pinning zones (${ZONE_IDS[*]}) to 100% and restoring BMC fan mode ${RESTORE_FAN_MODE:-unchanged}"
+  log "stopping; restoring BMC fan mode ${RESTORE_FAN_MODE:-unchanged} and leaving fan control to the BMC"
   restore_fans
 }
 trap 'shutdown; exit 0' INT TERM
@@ -168,24 +208,27 @@ trap shutdown EXIT
 
 while true; do
   if ! ensure_full_mode; then
-    log "ERROR: unable to ensure manual fan mode; forcing all zones (${ZONE_IDS[*]}) to 100% (fail-safe)"
-    for zone in "${ZONE_IDS[@]}"; do
-      force_zone_100 "$zone"
-    done
-  else
-    if (( MODE_CHANGED == 1 )); then
-      # The BMC may have overridden duty after switching back to Full mode.
-      APPLIED=()
+    if ! ipmi_available; then
+      log "WARNING: IPMI interface unavailable; pausing control until /dev/ipmi0 answers again"
+    else
+      log "ERROR: unable to ensure manual fan mode; forcing all zones (${ZONE_IDS[*]}) to 100% (fail-safe)"
+      for zone in "${ZONE_IDS[@]}"; do
+        force_zone_100 "$zone"
+      done
     fi
+  else
+    # Read the duty back from the BMC every cycle instead of caching it:
+    # the BMC can override duties on its own (fan-mode changes, fan-fault
+    # recovery to 100%); re-verifying heals any override within one cycle.
     for i in "${!ZONE_IDS[@]}"; do
       zone="${ZONE_IDS[$i]}"
       name="${ZONE_NAMES[$i]}"
       if temp=$(read_max_temp "${ZONE_HWMON_NAMES[$i]}" "${ZONE_TEMP_PATHS[$i]}"); then
         duty=$(compute_duty "$temp" "${ZONE_MIN_TEMPS[$i]}" "${ZONE_MAX_TEMPS[$i]}" "${ZONE_MIN_DUTIES[$i]}")
-        if [[ "$duty" != "${APPLIED[$zone]:-}" ]]; then
+        current=$(read_duty "$zone") || current=""
+        if [[ "$current" != "$duty" ]]; then
           if set_duty "$zone" "$duty"; then
-            log "zone ${zone} (${name}) duty=${duty}% max_temp=${temp}C"
-            APPLIED["$zone"]="$duty"
+            log "zone ${zone} (${name}) duty=${duty}% (was ${current:-unreadable}%) max_temp=${temp}C"
           else
             log "ERROR: zone ${zone} (${name}) duty=${duty}% failed to apply; forcing 100% (fail-safe)"
             force_zone_100 "$zone"
