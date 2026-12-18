@@ -171,18 +171,18 @@ When enabled (`libreswan_router_firewall_enabled: true`) with `vault_orange_rout
 - **`[postgresql]` (`roles/postgresql`)**: Installs and initializes PostgreSQL (`postgresql.service`) with `scram-sha-256` local authentication and exposes `provision_db.yml` for service roles (`jellyfin`, `anijell`).
 - **`[jellyfin]` (`roles/jellyfin`)**: Installs Jellyfin from RPM Fusion, provisions the `jellyfin` PostgreSQL DB/role (without overwriting an existing `database.xml`), manages Apache `httpd` for public domain `jellyfin.example.com`, and uses Jellyfin's REST API (`vault_jellyfin_admin_password`) to ensure user `admin`, the `Anime` library (`/srv/media/Anime`), and the `Anijell` API key exist.
 - **`[transmission]` (`roles/transmission`)**: Deploys `lscr.io/linuxserver/transmission:latest` via Podman Quadlet (`/etc/containers/systemd/transmission.container`), configures shared `/var/lib/transmission/{downloads/complete,watch}` (`2775`, SELinux `:z`), opens peer ports (`51413/tcp`, `51413/udp`), and proxies `transmission.local.example.com` via Apache `httpd`.
-- **`[anijell]` (`roles/anijell`)**: Discovers `[postgresql]`, `[jellyfin]`, and `[transmission]` automatically:
-  - Uses PostgreSQL when `[postgresql]` and `vault_anijell_db_password` are configured.
-  - Uses direct local filesystem writes to `/srv/media/Anime` (`no_ssh: true`) when colocated with `[jellyfin]` (or SSH transfer when remote), and injects the discovered Jellyfin API key and `Anime` library ID into `/etc/anijell/config.yaml`.
-  - Connects to Transmission RPC (`http://127.0.0.1:9091/transmission/rpc`) for `.torrent` upload with magnet fallback, and watches `/var/lib/transmission/downloads/complete`.
-  - Runs GPU auto-detection (`roles/anijell/files/detect_gpu_encoder.py`) for NVIDIA NVENC, AMD/Intel VAAPI, or software fallback.
-- **`[anijell_mcp]` (`roles/anijell_mcp`)**: Installs a standalone `anijell-mcp` service (`anijell-mcp.service` on `127.0.0.1:8766`) and mounts `/mcp` inside `anijell.local.example.com` via `/etc/httpd/conf.d/anijell.d/mcp.conf`.
+- **`[anijell]` (`roles/anijell`)**: Deploys the GHCR Anijell image through Podman Quadlet on the shared `anijell` network. It discovers `[postgresql]`, `[jellyfin]`, and `[transmission]` automatically:
+  - Uses PostgreSQL when `[postgresql]` and `vault_anijell_db_password` are configured, with colocated services reached through `host.containers.internal`.
+  - Mounts the configuration, data, media libraries, and Transmission directories at their host paths; uses direct local filesystem writes when colocated with `[jellyfin]` (or SSH transfer when remote).
+  - Connects to Transmission RPC (`http://host.containers.internal:9091/transmission/rpc`) for `.torrent` upload with magnet fallback, and watches `/var/lib/transmission/downloads/complete`.
+  - Runs GPU auto-detection and passes available NVIDIA/VAAPI devices into the container.
+- **`[anijell_mcp]` (`roles/anijell_mcp`)**: Deploys `anijell-mcp` through Podman Quadlet on the same network, uses `http://anijell:8765` for daemon API delegation, and mounts `/mcp` inside `anijell.local.example.com` via `/etc/httpd/conf.d/anijell.d/mcp.conf`.
 
 One-time SQLite-to-PostgreSQL migration (run manually on the workstation/server after PostgreSQL provisioning):
 ```bash
-/opt/anijell/.venv/bin/python /home/user/Projects/anijell/scripts/migrate_sqlite_to_postgres.py \
-  --sqlite /home/user/.local/share/anijell/anijell.db \
-  --postgres 'postgresql://anijell:<PASSWORD>@127.0.0.1:5432/anijell'
+podman exec anijell python /opt/anijell/scripts/migrate_sqlite_to_postgres.py \
+  --sqlite /var/lib/anijell/anijell.db \
+  --postgres 'postgresql://anijell:<PASSWORD>@host.containers.internal:5432/anijell'
 ```
 
 Verify on the remote server:

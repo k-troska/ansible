@@ -1,0 +1,41 @@
+[Unit]
+Description=Anijell MCP server (Podman Quadlet)
+After=network-online.target anijell.service
+Wants=network-online.target
+
+[Container]
+Image={{ anijell_mcp_image }}
+ContainerName={{ anijell_mcp_container_name }}
+User={{ anijell_mcp_container_uid }}
+Group={{ anijell_mcp_container_gid }}
+{% for gid in anijell_mcp_container_extra_gids | default([]) %}
+GroupAdd={{ gid }}
+{% endfor %}
+Network={{ anijell_mcp_network_name }}.network
+AddHost=host.containers.internal:host-gateway
+{% if anijell_mcp_auto_update | bool %}
+AutoUpdate=registry
+{% endif %}
+Environment=ANIJELL_CONFIG=/etc/anijell/config.yaml
+Environment=ANIJELL_MCP_CONFIG=/etc/anijell-mcp/config.yaml
+Environment=ANIJELL_API_URL=http://anijell:8765
+Environment=ANIJELL_MCP_HOST=0.0.0.0
+Environment=ANIJELL_MCP_PORT=8766
+Environment=HOME=/var/lib/anijell-mcp
+Environment=XDG_CACHE_HOME=/var/lib/anijell-mcp/.cache
+Environment=PYTHONUNBUFFERED=1
+Volume={{ anijell_mcp_config_file }}:/etc/anijell-mcp/config.yaml:ro,Z
+Volume={{ anijell_core_config_file }}:/etc/anijell/config.yaml:ro,Z
+Volume={{ anijell_core_data_dir }}:/var/lib/anijell:Z
+Volume={{ anijell_mcp_data_dir }}:/var/lib/anijell-mcp:Z
+{% for path in hostvars[inventory_hostname].anijell_container_shared_paths | default([]) %}
+Volume={{ path }}:{{ path }}:z
+{% endfor %}
+PublishPort={{ anijell_mcp_bind_address }}:{{ anijell_mcp_port }}:{{ anijell_mcp_port }}
+
+[Service]
+Restart=always
+TimeoutStartSec=90
+
+[Install]
+WantedBy=multi-user.target default.target

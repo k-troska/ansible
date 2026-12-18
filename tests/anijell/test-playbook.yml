@@ -4,7 +4,9 @@
   become: true
   gather_facts: true
   vars:
-    anijell_install_method: "local"
+    anijell_install_method: "local_build"
+    anijell_network_subnet: "10.98.0.0/24"
+    anijell_encoder: "software"
     anijell_local_src: "{{ lookup('ansible.builtin.env', 'ANIJELL_SRC') | default('/home/user/Projects/anijell', true) }}"
     anijell_httpd_enabled: true
     anijell_daemon_run_on_startup: false

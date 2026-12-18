@@ -2,10 +2,10 @@
 - name: Validate anijell role variables
   ansible.builtin.assert:
     that:
-      - anijell_install_method in ['local', 'git', 'pip']
-      - anijell_install_method != 'local' or (anijell_local_src | length > 0)
-      - anijell_install_method != 'git' or (anijell_git_repo | length > 0)
-      - anijell_install_method != 'pip' or (anijell_pip_package | length > 0)
+      - anijell_install_method in ['local_build', 'git_build', 'image']
+      - anijell_install_method != 'local_build' or (anijell_local_src | length > 0)
+      - anijell_install_method != 'git_build' or (anijell_git_repo | length > 0)
+      - anijell_install_method != 'image' or (anijell_image | length > 0)
       - anijell_encoder in ['auto', 'nvidia', 'vaapi', 'software']
       - anijell_encoder_prefer in ['nvidia', 'vaapi']
       - anijell_encoder_fallback in ['software', 'vaapi', 'nvidia']
@@ -27,8 +27,11 @@
 - name: Configure anijell application settings
   ansible.builtin.include_tasks: configure.yml
 
-- name: Configure anijell systemd service
-  ansible.builtin.include_tasks: systemd.yml
+- name: Configure Anijell Podman network firewall
+  ansible.builtin.include_tasks: firewall.yml
+
+- name: Configure anijell Podman Quadlet service
+  ansible.builtin.include_tasks: quadlet.yml
 
 - name: Configure Apache httpd reverse proxy for anijell
   ansible.builtin.include_tasks: httpd.yml

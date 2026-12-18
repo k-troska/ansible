@@ -8,19 +8,30 @@ anijell_mcp_install_dir: "/opt/anijell-mcp"
 anijell_mcp_src_dir: "{{ anijell_mcp_install_dir }}/src"
 anijell_mcp_venv_dir: "{{ anijell_mcp_install_dir }}/.venv"
 anijell_mcp_bin_symlink: "/usr/local/bin/anijell-mcp"
+anijell_mcp_container_name: "anijell-mcp"
+anijell_mcp_network_name: "anijell"
+anijell_mcp_bind_address: "127.0.0.1"
+anijell_core_config_file: "/etc/anijell/config.yaml"
+anijell_core_data_dir: "/var/lib/anijell"
 anijell_mcp_config_dir: "/etc/anijell-mcp"
 anijell_mcp_config_file: "{{ anijell_mcp_config_dir }}/config.yaml"
 anijell_mcp_data_dir: "/var/lib/anijell-mcp"
 
-# anijell-mcp package installation method: local | git | pip
-anijell_mcp_install_method: "local"
+# Container installation method: local_build | git_build | image
+anijell_mcp_install_method: "image"
 anijell_mcp_local_src: "/home/user/Projects/anijell-mcp"
 anijell_mcp_git_repo: "https://github.com/example/anijell-mcp.git"
 anijell_mcp_git_version: "main"
 anijell_mcp_pip_package: "anijell-mcp"
+anijell_mcp_image: "ghcr.io/example/anijell-mcp:latest"
+anijell_mcp_registry_login: false
+anijell_mcp_registry_host: "ghcr.io"
+anijell_mcp_registry_username: ""
+anijell_mcp_registry_password: ""
+anijell_mcp_auto_update: false
 
-# Anijell core library source (installed into the standalone MCP virtualenv)
-anijell_mcp_anijell_install_method: "local"
+# Anijell core source used by local_build/git_build container contexts
+anijell_mcp_anijell_install_method: "local_build"
 anijell_mcp_anijell_local_src: "/home/user/Projects/anijell"
 anijell_mcp_anijell_git_repo: "https://github.com/example/anijell.git"
 anijell_mcp_anijell_git_version: "master"
@@ -31,14 +42,14 @@ anijell_mcp_enable_postgres: "auto"
 anijell_mcp_db_password: "{{ vault_anijell_db_password | default('') }}"
 
 # MCP server settings
-anijell_mcp_host: "127.0.0.1"
+anijell_mcp_host: "0.0.0.0"
 anijell_mcp_port: 8766
 anijell_mcp_path: "/mcp"
 anijell_mcp_log_level: "INFO"
 anijell_mcp_stateless_http: false
 anijell_mcp_json_response: false
 anijell_mcp_anijell_config: "/etc/anijell/config.yaml"
-anijell_mcp_anijell_api_url: "http://127.0.0.1:8765"
+anijell_mcp_anijell_api_url: "http://anijell:8765"
 anijell_mcp_dev_mode: false
 anijell_mcp_dev_max_rows: 500
 

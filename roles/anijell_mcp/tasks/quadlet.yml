@@ -1,0 +1,52 @@
+---
+- name: Ensure Podman Quadlet systemd directory exists
+  ansible.builtin.file:
+    path: /etc/containers/systemd
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Check for the legacy Anijell MCP systemd unit
+  ansible.builtin.stat:
+    path: /etc/systemd/system/anijell-mcp.service
+  register: anijell_mcp_legacy_unit
+
+- name: Stop and disable the legacy Anijell MCP service
+  ansible.builtin.systemd:
+    name: anijell-mcp.service
+    state: stopped
+    enabled: false
+  when: anijell_mcp_legacy_unit.stat.exists
+
+- name: Remove the legacy Anijell MCP systemd unit
+  ansible.builtin.file:
+    path: /etc/systemd/system/anijell-mcp.service
+    state: absent
+  when: anijell_mcp_legacy_unit.stat.exists
+
+- name: Deploy Anijell MCP Podman container Quadlet
+  ansible.builtin.template:
+    src: anijell-mcp.container.j2
+    dest: "/etc/containers/systemd/{{ anijell_mcp_service_name }}.container"
+    owner: root
+    group: root
+    mode: '0644'
+  register: anijell_mcp_container_quadlet
+  notify:
+    - Reload systemd daemon
+    - Restart anijell-mcp service
+
+- name: Reload systemd for Anijell MCP Quadlet changes
+  ansible.builtin.systemd:
+    daemon_reload: true
+  when: anijell_mcp_container_quadlet is changed
+
+- name: Flush handlers before starting Anijell MCP
+  ansible.builtin.meta: flush_handlers
+
+- name: Ensure Anijell MCP Quadlet service is enabled and started
+  ansible.builtin.systemd:
+    name: "{{ anijell_mcp_service_name }}.service"
+    enabled: "{{ anijell_mcp_service_enabled | bool }}"
+    state: "{{ anijell_mcp_service_state }}"

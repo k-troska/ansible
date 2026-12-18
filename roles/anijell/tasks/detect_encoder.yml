@@ -59,3 +59,25 @@
       ffmpeg_encoders: "{{ anijell_gpu_detection.ffmpeg }}"
       reason: "{{ anijell_gpu_detection.reason }}"
       warnings: "{{ anijell_gpu_detection.warnings }}"
+
+- name: Inspect GPU device nodes for container passthrough
+  ansible.builtin.stat:
+    path: "{{ item }}"
+  loop:
+    - /dev/dri
+    - /dev/nvidia0
+    - /dev/nvidiactl
+    - /dev/nvidia-uvm
+    - /dev/nvidia-uvm-tools
+  register: anijell_gpu_device_stats
+  changed_when: false
+
+- name: Select available GPU devices for the Anijell container
+  ansible.builtin.set_fact:
+    anijell_container_devices: >-
+      {{
+        anijell_gpu_device_stats.results
+        | selectattr('stat.exists', 'equalto', true)
+        | map(attribute='item')
+        | list
+      }}

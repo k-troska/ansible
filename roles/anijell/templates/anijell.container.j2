@@ -1,0 +1,48 @@
+[Unit]
+Description=Anijell anime media automation daemon (Podman Quadlet)
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+Image={{ anijell_image }}
+ContainerName={{ anijell_container_name }}
+User={{ anijell_container_uid }}
+Group={{ anijell_container_gid }}
+{% for gid in anijell_container_extra_gids | default([]) %}
+GroupAdd={{ gid }}
+{% endfor %}
+Network={{ anijell_network_name }}.network
+AddHost=host.containers.internal:host-gateway
+{% if anijell_auto_update | bool %}
+AutoUpdate=registry
+{% endif %}
+Environment=ANIJELL_CONFIG=/etc/anijell/config.yaml
+Environment=HOME=/var/lib/anijell
+Environment=XDG_CACHE_HOME=/var/lib/anijell/.cache
+Environment=PYTHONUNBUFFERED=1
+Volume={{ anijell_config_file }}:/etc/anijell/config.yaml:ro,Z
+Volume={{ anijell_data_dir }}:/var/lib/anijell:Z
+{% for path in anijell_container_shared_paths | default([]) %}
+Volume={{ path }}:{{ path }}:z
+{% endfor %}
+{% if anijell_resolved_encoder in ['vaapi', 'nvidia'] %}
+{% for device in anijell_container_devices | default([]) %}
+AddDevice={{ device }}:{{ device }}
+{% endfor %}
+{% endif %}
+{% if anijell_resolved_encoder == 'nvidia' %}
+Environment=NVIDIA_VISIBLE_DEVICES=all
+Environment=NVIDIA_DRIVER_CAPABILITIES=compute,utility,video
+{% if ansible_facts['os_family'] == 'RedHat' %}
+Volume=/usr/lib64:/usr/lib64:ro
+Environment=LD_LIBRARY_PATH=/usr/lib64
+{% endif %}
+{% endif %}
+PublishPort={{ anijell_bind_address }}:{{ anijell_ui_port }}:{{ anijell_ui_port }}
+
+[Service]
+Restart=always
+TimeoutStartSec=90
+
+[Install]
+WantedBy=multi-user.target default.target

@@ -1,0 +1,7 @@
+---
+- name: Register Anijell Podman bridge subnet in firewalld trusted zone
+  ansible.builtin.include_role:
+    name: firewall
+    tasks_from: trust_podman_subnet.yml
+  vars:
+    firewall_trusted_subnet: "{{ anijell_network_subnet }}"

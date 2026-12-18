@@ -16,24 +16,14 @@
     SSLCertificateFile {{ anijell_httpd_ssl_cert_path }}
     SSLCertificateKeyFile {{ anijell_httpd_ssl_key_path }}
 
-    # Security protocols & ciphers
     SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1
     SSLCipherSuite HIGH:!aNULL:!MD5:!3DES
 
-    DocumentRoot {{ anijell_frontend_dir }}
-    <Directory {{ anijell_frontend_dir }}>
-        Options -Indexes +FollowSymLinks
-        AllowOverride None
-        Require all granted
-        DirectoryIndex index.html
-    </Directory>
-
     ProxyPreserveHost On
     ProxyRequests Off
-    ProxyPass /api/ http://{{ anijell_ui_host }}:{{ anijell_ui_port }}/api/
-    ProxyPassReverse /api/ http://{{ anijell_ui_host }}:{{ anijell_ui_port }}/api/
-
     IncludeOptional {{ httpd_conf_dir }}/anijell.d/*.conf
+    ProxyPass / http://{{ anijell_bind_address }}:{{ anijell_ui_port }}/
+    ProxyPassReverse / http://{{ anijell_bind_address }}:{{ anijell_ui_port }}/
 
     ErrorLog {{ log_dir }}/anijell-ssl-error.log
     CustomLog {{ log_dir }}/anijell-ssl-access.log combined
@@ -42,20 +32,11 @@
 <VirtualHost *:80>
     ServerName {{ anijell_httpd_server_name }}
 
-    DocumentRoot {{ anijell_frontend_dir }}
-    <Directory {{ anijell_frontend_dir }}>
-        Options -Indexes +FollowSymLinks
-        AllowOverride None
-        Require all granted
-        DirectoryIndex index.html
-    </Directory>
-
     ProxyPreserveHost On
     ProxyRequests Off
-    ProxyPass /api/ http://{{ anijell_ui_host }}:{{ anijell_ui_port }}/api/
-    ProxyPassReverse /api/ http://{{ anijell_ui_host }}:{{ anijell_ui_port }}/api/
-
     IncludeOptional {{ httpd_conf_dir }}/anijell.d/*.conf
+    ProxyPass / http://{{ anijell_bind_address }}:{{ anijell_ui_port }}/
+    ProxyPassReverse / http://{{ anijell_bind_address }}:{{ anijell_ui_port }}/
 
     ErrorLog {{ log_dir }}/anijell-error.log
     CustomLog {{ log_dir }}/anijell-access.log combined

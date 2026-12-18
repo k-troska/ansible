@@ -8,6 +8,10 @@ anijell_src_dir: "{{ anijell_install_dir }}/src"
 anijell_venv_dir: "{{ anijell_install_dir }}/.venv"
 anijell_frontend_dir: "{{ anijell_install_dir }}/frontend"
 anijell_bin_symlink: "/usr/local/bin/anijell"
+anijell_container_name: "anijell"
+anijell_network_name: "anijell"
+anijell_network_subnet: "10.90.0.0/24"
+anijell_bind_address: "127.0.0.1"
 anijell_config_dir: "/etc/anijell"
 anijell_config_file: "{{ anijell_config_dir }}/config.yaml"
 anijell_data_dir: "/var/lib/anijell"
@@ -22,12 +26,18 @@ anijell_db_name: "anijell"
 anijell_db_user: "anijell"
 anijell_db_password: ""
 
-# Package installation method: local | git | pip
-anijell_install_method: "local"
+# Container installation method: local_build | git_build | image
+anijell_install_method: "image"
 anijell_local_src: "/home/user/Projects/anijell"
 anijell_git_repo: "https://github.com/example/anijell.git"
 anijell_git_version: "master"
 anijell_pip_package: "anijell"
+anijell_image: "ghcr.io/example/anijell:latest"
+anijell_registry_login: false
+anijell_registry_host: "ghcr.io"
+anijell_registry_username: ""
+anijell_registry_password: ""
+anijell_auto_update: false
 anijell_install_ffmpeg: true
 anijell_manage_runtime_dirs: true
 anijell_manage_library_root_dir: false
@@ -120,13 +130,13 @@ anijell_ingest_rsync: "rsync"
 anijell_ingest_refresh_jellyfin: false
 
 # Web UI & daemon settings
-anijell_ui_host: "127.0.0.1"
+anijell_ui_host: "0.0.0.0"
 anijell_ui_port: 8765
 anijell_daemon_rss_interval_seconds: 1800
 anijell_daemon_ingest_interval_seconds: 60
 anijell_daemon_fetch_torrents_on_sync: true
 anijell_daemon_run_on_startup: true
-anijell_daemon_api_only: true
+anijell_daemon_api_only: false
 
 # Systemd service settings
 anijell_service_name: "anijell"

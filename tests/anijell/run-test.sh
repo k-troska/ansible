@@ -4,6 +4,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ANSIBLE_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 ANSIBLE_PLAYBOOK="${ANSIBLE_DIR}/.venv/bin/ansible-playbook"
+ANIJELL_SRC="${ANIJELL_SRC:-/home/elleander/Projects/anijell}"
+export ANIJELL_SRC
 IMAGE_NAME="anijell-test-fedora44:latest"
 CONTAINER_NAME="anijell-test-$$"
 
@@ -22,7 +24,9 @@ fi
 
 TMP_DIR="$(mktemp -d /tmp/anijell-ansible-test.XXXXXX)"
 cleanup() {
-    podman "${PODMAN_ARGS[@]}" rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true
+    if [ "${KEEP_TEST_CONTAINER:-0}" != "1" ]; then
+        podman "${PODMAN_ARGS[@]}" rm -f "${CONTAINER_NAME}" >/dev/null 2>&1 || true
+    fi
     rm -rf "${TMP_DIR}"
 }
 trap cleanup EXIT
@@ -37,10 +41,11 @@ echo "[*] Generating ephemeral SSH keypair..."
 ssh-keygen -t ed25519 -N "" -f "${TMP_DIR}/id_ed25519" >/dev/null
 
 echo "[*] Starting Fedora 44 systemd container (${CONTAINER_NAME})..."
-podman "${PODMAN_ARGS[@]}" run -d --rm \
+podman "${PODMAN_ARGS[@]}" run -d --rm --privileged \
     --name "${CONTAINER_NAME}" \
     --systemd=always \
     -p 127.0.0.1::22 \
+    -v "${ANIJELL_SRC}:/home/user/Projects/anijell:ro,Z" \
     "${IMAGE_NAME}" >/dev/null
 
 SSH_PORT="$(podman "${PODMAN_ARGS[@]}" port "${CONTAINER_NAME}" 22/tcp | awk -F: 'NR==1 {print $NF}')"
@@ -109,16 +114,17 @@ fi
 
 echo "[*] Verifying systemd unit, HTTP API, Apache proxy, and filesystem state inside Fedora 44 container..."
 podman "${PODMAN_ARGS[@]}" exec "${CONTAINER_NAME}" bash -euo pipefail -c '
-    test "$(systemctl is-enabled anijell.service)" = "enabled"
+    systemctl is-enabled anijell.service | grep -Eq "^(generated|enabled)$"
     test "$(systemctl is-active anijell.service)" = "active"
     test "$(systemctl is-active httpd.service)" = "active"
-    systemd-analyze verify /etc/systemd/system/anijell.service
+    test -f /etc/containers/systemd/anijell.container
+    test -f /etc/containers/systemd/anijell.network
 
     test "$(stat -c "%U:%G %a" /etc/anijell/config.yaml)" = "root:anijell 640"
     test "$(stat -c "%U:%G %a" /var/lib/anijell)" = "anijell:anijell 750"
     test -f /opt/anijell/frontend/index.html
 
-    runuser -u anijell -- /usr/local/bin/anijell --config /etc/anijell/config.yaml status >/dev/null
+    podman exec anijell /usr/local/bin/anijell --config /etc/anijell/config.yaml status >/dev/null
 
     python3 -c "
 import urllib.request, json

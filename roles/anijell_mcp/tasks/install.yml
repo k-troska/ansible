@@ -1,16 +1,26 @@
 ---
 - name: Install anijell-mcp OS prerequisites on RedHat-family systems
   ansible.builtin.dnf:
-    name: "{{ ['python3', 'python3-pip', 'python3-packaging'] + (['git'] if (anijell_mcp_install_method == 'git' or anijell_mcp_anijell_install_method == 'git') else []) }}"
+    name: "{{ ['python3', 'python3-pip', 'python3-packaging'] + (['git'] if (anijell_mcp_install_method == 'git_build' or anijell_mcp_anijell_install_method == 'git_build') else []) }}"
     state: present
   when: ansible_facts['os_family'] == 'RedHat'
 
 - name: Install anijell-mcp OS prerequisites on Debian-family systems
   ansible.builtin.apt:
-    name: "{{ ['python3', 'python3-venv', 'python3-pip', 'python3-packaging'] + (['git'] if (anijell_mcp_install_method == 'git' or anijell_mcp_anijell_install_method == 'git') else []) }}"
+    name: "{{ ['python3', 'python3-venv', 'python3-pip', 'python3-packaging'] + (['git'] if (anijell_mcp_install_method == 'git_build' or anijell_mcp_anijell_install_method == 'git_build') else []) }}"
     state: present
     update_cache: true
   when: ansible_facts['os_family'] == 'Debian'
+
+- name: Ensure Podman and Quadlet are configured
+  ansible.builtin.include_role:
+    name: podman
+    tasks_from: base.yml
+
+- name: Use matching Anijell core source for the MCP container build
+  ansible.builtin.set_fact:
+    anijell_mcp_anijell_install_method: "{{ anijell_mcp_install_method }}"
+  when: anijell_mcp_install_method in ['local_build', 'git_build']
 
 - name: Ensure anijell-mcp system group exists
   ansible.builtin.group:
@@ -42,6 +52,25 @@
     home: "{{ anijell_mcp_data_dir }}"
     create_home: false
     state: present
+
+- name: Lookup numeric IDs for the Anijell MCP container user
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ anijell_mcp_user }}"
+
+- name: Export Anijell MCP container UID, GID, and supplementary GIDs
+  ansible.builtin.set_fact:
+    anijell_mcp_container_uid: "{{ ansible_facts['getent_passwd'][anijell_mcp_user][1] }}"
+    anijell_mcp_container_gid: "{{ ansible_facts['getent_passwd'][anijell_mcp_user][2] }}"
+    anijell_mcp_container_extra_gids: >-
+      {{
+        ([anijell_mcp_group, anijell_mcp_anijell_group] + anijell_mcp_effective_supplementary_groups + ['media'])
+        | select('in', ansible_facts['getent_group'].keys() | list)
+        | unique
+        | map('extract', ansible_facts['getent_group'])
+        | map(attribute=1)
+        | list
+      }}
 
 - name: Ensure base installation and source directories exist for anijell-mcp
   ansible.builtin.file:
@@ -90,15 +119,20 @@
     - src: "{{ anijell_mcp_anijell_local_src }}/src/anijell"
       dest: "{{ anijell_mcp_src_dir }}/anijell/src/"
   register: anijell_mcp_anijell_src_sync
-  when: anijell_mcp_anijell_install_method == 'local'
+  when:
+    - anijell_mcp_install_method in ['local_build', 'git_build']
+    - anijell_mcp_anijell_install_method == 'local_build'
 
 - name: Clone anijell core repository
   ansible.builtin.git:
     repo: "{{ anijell_mcp_anijell_git_repo }}"
     dest: "{{ anijell_mcp_src_dir }}/anijell"
     version: "{{ anijell_mcp_anijell_git_version }}"
+    force: true
   register: anijell_mcp_anijell_git_sync
-  when: anijell_mcp_anijell_install_method == 'git'
+  when:
+    - anijell_mcp_install_method in ['local_build', 'git_build']
+    - anijell_mcp_anijell_install_method == 'git_build'
 
 - name: Sync anijell-mcp source files from local checkout
   ansible.builtin.copy:
@@ -115,98 +149,57 @@
       dest: "{{ anijell_mcp_src_dir }}/anijell-mcp/README.md"
     - src: "{{ anijell_mcp_local_src }}/src/anijell_mcp"
       dest: "{{ anijell_mcp_src_dir }}/anijell-mcp/src/"
+    - src: "{{ anijell_mcp_local_src }}/Containerfile"
+      dest: "{{ anijell_mcp_src_dir }}/anijell-mcp/Containerfile"
+    - src: "{{ anijell_mcp_local_src }}/.containerignore"
+      dest: "{{ anijell_mcp_src_dir }}/anijell-mcp/.containerignore"
   register: anijell_mcp_src_sync
-  when: anijell_mcp_install_method == 'local'
+  when: anijell_mcp_install_method == 'local_build'
 
 - name: Clone anijell-mcp repository
   ansible.builtin.git:
     repo: "{{ anijell_mcp_git_repo }}"
     dest: "{{ anijell_mcp_src_dir }}/anijell-mcp"
     version: "{{ anijell_mcp_git_version }}"
+    force: true
   register: anijell_mcp_git_sync
-  when: anijell_mcp_install_method == 'git'
+  when: anijell_mcp_install_method == 'git_build'
 
-- name: Create Python virtual environment for anijell-mcp
-  ansible.builtin.command:
-    cmd: "python3 -m venv {{ anijell_mcp_venv_dir }}"
-    creates: "{{ anijell_mcp_venv_dir }}/bin/python"
-
-- name: Check if anijell-mcp CLI is already installed in virtualenv
-  ansible.builtin.stat:
-    path: "{{ anijell_mcp_venv_dir }}/bin/anijell-mcp"
-  register: anijell_mcp_bin_stat
-
-- name: Check whether psycopg is installed when PostgreSQL is enabled
-  ansible.builtin.command: "{{ anijell_mcp_venv_dir }}/bin/python -c 'import psycopg'"
-  register: anijell_mcp_psycopg_check
+- name: Inspect current Anijell MCP container image
+  ansible.builtin.command: "podman image inspect --format '{{ '{{' }}.Id{{ '}}' }}' {{ anijell_mcp_image }}"
+  register: anijell_mcp_image_before
   changed_when: false
   failed_when: false
-  when:
-    - anijell_mcp_use_postgres | bool
-    - anijell_mcp_bin_stat.stat.exists
 
-- name: Compute anijell and anijell-mcp package specifications
+- name: Build Anijell MCP container image from the combined source context
+  ansible.builtin.command:
+    cmd: "podman build --format docker -f {{ anijell_mcp_src_dir }}/anijell-mcp/Containerfile -t {{ anijell_mcp_image }} {{ anijell_mcp_src_dir }}"
+  when: anijell_mcp_install_method in ['local_build', 'git_build']
+  changed_when: false
+
+- name: Pull Anijell MCP container image
+  ansible.builtin.include_role:
+    name: podman
+    tasks_from: pull_image.yml
+  vars:
+    podman_image: "{{ anijell_mcp_image }}"
+    podman_registry_login: "{{ anijell_mcp_registry_login }}"
+    podman_registry_host: "{{ anijell_mcp_registry_host }}"
+    podman_registry_username: "{{ anijell_mcp_registry_username }}"
+    podman_registry_password: "{{ anijell_mcp_registry_password }}"
+  when: anijell_mcp_install_method == 'image'
+
+- name: Inspect resulting Anijell MCP container image
+  ansible.builtin.command: "podman image inspect --format '{{ '{{' }}.Id{{ '}}' }}' {{ anijell_mcp_image }}"
+  register: anijell_mcp_image_after
+  changed_when: false
+
+- name: Record whether Anijell MCP image changed
   ansible.builtin.set_fact:
-    anijell_mcp_anijell_spec: >-
-      {{
-        (
-          (anijell_mcp_src_dir ~ '/anijell')
-          if anijell_mcp_anijell_install_method in ['local', 'git']
-          else anijell_mcp_anijell_pip_package
-        )
-        ~ ('[postgres]' if (anijell_mcp_use_postgres | bool) else '')
-      }}
-    anijell_mcp_package_spec: >-
-      {{
-        (
-          (anijell_mcp_src_dir ~ '/anijell-mcp')
-          if anijell_mcp_install_method in ['local', 'git']
-          else anijell_mcp_pip_package
-        )
-        ~ ('[postgres]' if (anijell_mcp_use_postgres | bool) else '')
-      }}
+    anijell_mcp_image_changed: "{{ (anijell_mcp_image_before.stdout | default('')) != (anijell_mcp_image_after.stdout | default('')) }}"
 
-- name: Install anijell core dependency into anijell-mcp virtualenv
-  ansible.builtin.pip:
-    name: "{{ anijell_mcp_anijell_spec }}"
-    virtualenv: "{{ anijell_mcp_venv_dir }}"
-    state: present
-  when: not anijell_mcp_bin_stat.stat.exists
-
-- name: Install anijell-mcp package into virtualenv
-  ansible.builtin.pip:
-    name: "{{ anijell_mcp_package_spec }}"
-    virtualenv: "{{ anijell_mcp_venv_dir }}"
-    state: present
-  when: not anijell_mcp_bin_stat.stat.exists
-
-- name: Reinstall anijell core dependency when source or PostgreSQL extra changed
-  ansible.builtin.pip:
-    name: "{{ anijell_mcp_anijell_spec }}"
-    virtualenv: "{{ anijell_mcp_venv_dir }}"
-    extra_args: "{{ '--force-reinstall' if (anijell_mcp_psycopg_check is defined and anijell_mcp_psycopg_check.rc is defined and anijell_mcp_psycopg_check.rc != 0) else '--no-deps --force-reinstall' }}"
-    state: present
+- name: Notify restart when Anijell MCP image changed
+  ansible.builtin.command: "true"
+  changed_when: true
   notify: Restart anijell-mcp service
-  when:
-    - anijell_mcp_bin_stat.stat.exists
-    - (anijell_mcp_anijell_src_sync is defined and anijell_mcp_anijell_src_sync is changed) or
-      (anijell_mcp_anijell_git_sync is defined and anijell_mcp_anijell_git_sync is changed) or
-      (anijell_mcp_psycopg_check is defined and anijell_mcp_psycopg_check.rc is defined and anijell_mcp_psycopg_check.rc != 0)
-
-- name: Reinstall anijell-mcp package when source changed
-  ansible.builtin.pip:
-    name: "{{ anijell_mcp_package_spec }}"
-    virtualenv: "{{ anijell_mcp_venv_dir }}"
-    extra_args: "--no-deps --force-reinstall"
-    state: present
-  notify: Restart anijell-mcp service
-  when:
-    - anijell_mcp_bin_stat.stat.exists
-    - (anijell_mcp_src_sync is defined and anijell_mcp_src_sync is changed) or
-      (anijell_mcp_git_sync is defined and anijell_mcp_git_sync is changed)
-
-- name: Create system-wide symlink for anijell-mcp CLI
-  ansible.builtin.file:
-    src: "{{ anijell_mcp_venv_dir }}/bin/anijell-mcp"
-    dest: "{{ anijell_mcp_bin_symlink }}"
-    state: link
+  when: anijell_mcp_image_changed | bool

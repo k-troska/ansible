@@ -2,10 +2,13 @@
 - name: Validate anijell_mcp role variables
   ansible.builtin.assert:
     that:
-      - anijell_mcp_install_method in ['local', 'git', 'pip']
-      - anijell_mcp_anijell_install_method in ['local', 'git', 'pip']
-      - anijell_mcp_install_method != 'local' or (anijell_mcp_local_src | length > 0)
-      - anijell_mcp_anijell_install_method != 'local' or (anijell_mcp_anijell_local_src | length > 0)
+      - anijell_mcp_install_method in ['local_build', 'git_build', 'image']
+      - anijell_mcp_anijell_install_method in ['local_build', 'git_build']
+      - anijell_mcp_install_method != 'local_build' or (anijell_mcp_local_src | length > 0)
+      - anijell_mcp_install_method != 'git_build' or (anijell_mcp_git_repo | length > 0)
+      - anijell_mcp_install_method != 'image' or (anijell_mcp_image | length > 0)
+      - anijell_mcp_anijell_install_method != 'local_build' or (anijell_mcp_anijell_local_src | length > 0)
+      - anijell_mcp_anijell_install_method != 'git_build' or (anijell_mcp_anijell_git_repo | length > 0)
       - anijell_mcp_service_state in ['started', 'stopped']
       - anijell_mcp_path is match('^/.*')
       - anijell_mcp_dev_max_rows | int >= 1
@@ -31,8 +34,8 @@
 - name: Configure anijell-mcp application settings
   ansible.builtin.include_tasks: configure.yml
 
-- name: Configure anijell-mcp systemd service
-  ansible.builtin.include_tasks: systemd.yml
+- name: Configure anijell-mcp Podman Quadlet service
+  ansible.builtin.include_tasks: quadlet.yml
 
 - name: Configure Apache httpd /mcp proxy drop-in for anijell-mcp
   ansible.builtin.include_tasks: httpd.yml

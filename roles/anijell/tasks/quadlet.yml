@@ -1,0 +1,64 @@
+---
+- name: Ensure Podman Quadlet systemd directory exists
+  ansible.builtin.file:
+    path: /etc/containers/systemd
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Check for the legacy Anijell systemd unit
+  ansible.builtin.stat:
+    path: /etc/systemd/system/anijell.service
+  register: anijell_legacy_unit
+
+- name: Stop and disable the legacy Anijell service
+  ansible.builtin.systemd:
+    name: anijell.service
+    state: stopped
+    enabled: false
+  when: anijell_legacy_unit.stat.exists
+
+- name: Remove the legacy Anijell systemd unit
+  ansible.builtin.file:
+    path: /etc/systemd/system/anijell.service
+    state: absent
+  when: anijell_legacy_unit.stat.exists
+
+- name: Deploy Anijell Podman network Quadlet
+  ansible.builtin.template:
+    src: anijell.network.j2
+    dest: "/etc/containers/systemd/{{ anijell_network_name }}.network"
+    owner: root
+    group: root
+    mode: '0644'
+  register: anijell_network_quadlet
+  notify:
+    - Reload systemd daemon
+    - Restart anijell service
+
+- name: Deploy Anijell Podman container Quadlet
+  ansible.builtin.template:
+    src: anijell.container.j2
+    dest: "/etc/containers/systemd/{{ anijell_service_name }}.container"
+    owner: root
+    group: root
+    mode: '0644'
+  register: anijell_container_quadlet
+  notify:
+    - Reload systemd daemon
+    - Restart anijell service
+
+- name: Reload systemd for Anijell Quadlet changes
+  ansible.builtin.systemd:
+    daemon_reload: true
+  when: anijell_network_quadlet is changed or anijell_container_quadlet is changed
+
+- name: Flush handlers before starting Anijell
+  ansible.builtin.meta: flush_handlers
+
+- name: Ensure Anijell Quadlet service is enabled and started
+  ansible.builtin.systemd:
+    name: "{{ anijell_service_name }}.service"
+    enabled: "{{ anijell_service_enabled | bool }}"
+    state: "{{ anijell_service_state }}"

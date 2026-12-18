@@ -20,12 +20,12 @@
     anijell_pg_host_resolved: >-
       {{
         (
-          '127.0.0.1'
+          'host.containers.internal'
           if (inventory_hostname in groups.get('postgresql', []))
           else (hostvars[groups['postgresql'][0]].ansible_host | default(groups['postgresql'][0]))
         )
         if (anijell_pg_host == 'auto' and (groups.get('postgresql', []) | length > 0))
-        else ('127.0.0.1' if anijell_pg_host == 'auto' else anijell_pg_host)
+        else ('host.containers.internal' if anijell_pg_host == 'auto' else anijell_pg_host)
       }}
   when: anijell_use_postgres | bool
 
@@ -66,7 +66,7 @@
 - name: Resolve Jellyfin defaults when no [jellyfin] group exists
   ansible.builtin.set_fact:
     anijell_jf_host: "127.0.0.1"
-    anijell_effective_jellyfin_url: "{{ 'http://127.0.0.1:8096' if anijell_jellyfin_url == 'auto' else anijell_jellyfin_url }}"
+    anijell_effective_jellyfin_url: "{{ 'http://host.containers.internal:8096' if anijell_jellyfin_url == 'auto' else anijell_jellyfin_url }}"
     anijell_effective_jellyfin_api_key: "{{ anijell_jellyfin_api_key | default('') }}"
     anijell_effective_ingest_no_ssh: "{{ true if anijell_ingest_no_ssh == 'auto' else (anijell_ingest_no_ssh | bool) }}"
     anijell_effective_ingest_ssh_host: "{{ 'server.local.example.com' if anijell_ingest_ssh_host == 'auto' else anijell_ingest_ssh_host }}"
@@ -84,7 +84,7 @@
     anijell_effective_jellyfin_url: >-
       {{
         (
-          'http://127.0.0.1:' ~ (hostvars[groups['jellyfin'][0]].jellyfin_port | default(8096) | string)
+          'http://host.containers.internal:' ~ (hostvars[groups['jellyfin'][0]].jellyfin_port | default(8096) | string)
           if (anijell_jellyfin_colocated | bool)
           else 'https://' ~ (hostvars[groups['jellyfin'][0]].jellyfin_domain | default('jellyfin.example.com'))
         )
@@ -202,7 +202,7 @@
     anijell_effective_transmission_url: >-
       {{
         (
-          'http://127.0.0.1:' ~ (hostvars[groups['transmission'][0]].transmission_rpc_port | default(9091) | string) ~ '/transmission/rpc'
+          'http://host.containers.internal:' ~ (hostvars[groups['transmission'][0]].transmission_rpc_port | default(9091) | string) ~ '/transmission/rpc'
           if (anijell_transmission_colocated | bool)
           else 'https://' ~ (hostvars[groups['transmission'][0]].transmission_httpd_server_name | default('transmission.local.example.com')) ~ '/transmission/rpc'
         )
@@ -253,3 +253,22 @@
       }}
   when: (groups.get('transmission', []) | length) > 0
   no_log: true
+
+- name: Compute shared host paths for Anijell containers
+  ansible.builtin.set_fact:
+    anijell_container_shared_paths: >-
+      {{
+        (
+          (anijell_effective_acl_paths | default([]))
+          + [anijell_effective_torrent_output_dir, anijell_effective_ingest_watch_dir]
+          + ([anijell_ingest_original_dir] if (anijell_ingest_original_dir | default('', true) | length > 0) else [])
+          + (
+              [
+                hostvars[groups['transmission'][0]].transmission_watch_dir | default('/var/lib/transmission/watch'),
+                hostvars[groups['transmission'][0]].transmission_complete_dir | default('/var/lib/transmission/downloads/complete')
+              ]
+              if (anijell_transmission_colocated | bool) and (groups.get('transmission', []) | length > 0)
+              else []
+            )
+        ) | select('match', '^/') | unique | list
+      }}

@@ -4,6 +4,9 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ANSIBLE_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 ANSIBLE_PLAYBOOK="${ANSIBLE_DIR}/.venv/bin/ansible-playbook"
+ANIJELL_SRC="${ANIJELL_SRC:-/home/elleander/Projects/anijell}"
+ANIJELL_MCP_SRC="${ANIJELL_MCP_SRC:-/home/elleander/Projects/anijell-mcp}"
+export ANIJELL_SRC ANIJELL_MCP_SRC
 IMAGE_NAME="anijell-test-fedora44:latest"
 CONTAINER_NAME="anijell-mcp-test-$$"
 
@@ -37,10 +40,12 @@ echo "[*] Generating ephemeral SSH keypair..."
 ssh-keygen -t ed25519 -N "" -f "${TMP_DIR}/id_ed25519" >/dev/null
 
 echo "[*] Starting Fedora 44 systemd container (${CONTAINER_NAME})..."
-podman "${PODMAN_ARGS[@]}" run -d --rm \
+podman "${PODMAN_ARGS[@]}" run -d --rm --privileged \
     --name "${CONTAINER_NAME}" \
     --systemd=always \
     -p 127.0.0.1::22 \
+    -v "${ANIJELL_SRC}:/home/user/Projects/anijell:ro,Z" \
+    -v "${ANIJELL_MCP_SRC}:/home/user/Projects/anijell-mcp:ro,Z" \
     "${IMAGE_NAME}" >/dev/null
 
 SSH_PORT="$(podman "${PODMAN_ARGS[@]}" port "${CONTAINER_NAME}" 22/tcp | awk -F: 'NR==1 {print $NF}')"
@@ -107,10 +112,11 @@ fi
 
 echo "[*] Verifying anijell-mcp systemd unit, Apache /mcp proxy, and MCP initialize..."
 podman "${PODMAN_ARGS[@]}" exec "${CONTAINER_NAME}" bash -euo pipefail -c '
-    test "$(systemctl is-enabled anijell-mcp.service)" = "enabled"
+    systemctl is-enabled anijell-mcp.service | grep -Eq "^(generated|enabled)$"
     test "$(systemctl is-active anijell-mcp.service)" = "active"
     test "$(systemctl is-active httpd.service)" = "active"
-    systemd-analyze verify /etc/systemd/system/anijell-mcp.service
+    test -f /etc/containers/systemd/anijell-mcp.container
+    test -f /etc/containers/systemd/anijell.container
 
     test "$(stat -c "%U:%G %a" /etc/anijell-mcp/config.yaml)" = "root:anijell-mcp 640"
     test "$(stat -c "%U:%G %a" /var/lib/anijell-mcp)" = "anijell-mcp:anijell-mcp 750"
