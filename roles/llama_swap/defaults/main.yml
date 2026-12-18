@@ -21,7 +21,9 @@ llama_swap_download_models: true
 llama_swap_hf_token: "{{ vault_hf_token | default('') }}"
 
 # llama.cpp container images (built on-host for target GPU architecture)
-llama_swap_llama_ref: "08c00f2becc85024ef5cb4d705e402bf9a65b0a0"
+# Includes PR #35028 (NemoChonk support) and PR #35052 (built-in NemoChonk MTP),
+# required by the official Flash GGUF. Regression-test existing models after a bump.
+llama_swap_llama_ref: "3ea58b123c87a5a9f414fd9cd7476092655e6b8f"
 llama_swap_amdgpu_target: "gfx1201"
 llama_swap_rocm_base_image: "localhost/llama-rocm:10.2-{{ llama_swap_amdgpu_target }}"
 llama_swap_rocm_image: "localhost/llama-rocm:1.1.0"
