@@ -8,6 +8,7 @@ import errno
 import http.client
 import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -383,6 +384,7 @@ def cmd_start(args: argparse.Namespace) -> int:
             "cache_dir": str(cache_dir),
             "slots": args.slots,
             "min_tokens": args.min_tokens,
+            "keep": max(1, int(args.keep)),
             "image": args.image,
             "image_id": image_id,
             "pid": os.getpid(),
@@ -475,6 +477,56 @@ def _slot_fingerprint(slot: dict[str, Any]) -> tuple[int | None, int | None, int
     return id_task, n_prompt_tokens, n_decoded
 
 
+def _rotate_slot_cache(cache_dir: Path, slot_id: int, keep: int) -> None:
+    """Rotate saved slot-cache generations so at most `keep` copies remain on disk."""
+    pattern = re.compile(rf"^slot-{slot_id}\.(\d+)\.(bin|meta\.json)$")
+    if keep <= 1:
+        for entry in cache_dir.iterdir():
+            if pattern.match(entry.name):
+                try:
+                    entry.unlink(missing_ok=True)
+                except OSError:
+                    pass
+        return
+
+    for entry in cache_dir.iterdir():
+        m = pattern.match(entry.name)
+        if m and int(m.group(1)) >= keep:
+            try:
+                entry.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    for gen in range(keep - 1, 1, -1):
+        src_bin = cache_dir / f"slot-{slot_id}.{gen - 1}.bin"
+        dst_bin = cache_dir / f"slot-{slot_id}.{gen}.bin"
+        if src_bin.is_file():
+            os.replace(src_bin, dst_bin)
+        src_meta = cache_dir / f"slot-{slot_id}.{gen - 1}.meta.json"
+        dst_meta = cache_dir / f"slot-{slot_id}.{gen}.meta.json"
+        if src_meta.is_file():
+            os.replace(src_meta, dst_meta)
+        else:
+            try:
+                dst_meta.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    cur_bin = cache_dir / f"slot-{slot_id}.bin"
+    bak_bin = cache_dir / f"slot-{slot_id}.1.bin"
+    if cur_bin.is_file():
+        os.replace(cur_bin, bak_bin)
+    cur_meta = cache_dir / f"slot-{slot_id}.meta.json"
+    bak_meta = cache_dir / f"slot-{slot_id}.1.meta.json"
+    if cur_meta.is_file():
+        os.replace(cur_meta, bak_meta)
+    else:
+        try:
+            bak_meta.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def save_slots_for_container(
     container: str,
     min_tokens_override: int | None = None,
@@ -482,6 +534,7 @@ def save_slots_for_container(
     wait_busy: float = 0.0,
     skip_unchanged: bool = False,
     quiet_unavailable: bool = False,
+    keep_override: int | None = None,
 ) -> bool:
     """Save idle slots for a running container. Returns True if state was valid."""
     st_path = state_file_path(container)
@@ -494,6 +547,7 @@ def save_slots_for_container(
     internal_port = int(state["internal_port"])
     cache_dir = Path(state["cache_dir"])
     min_tokens = int(min_tokens_override if min_tokens_override is not None else state.get("min_tokens", 2048))
+    keep = max(1, int(keep_override if keep_override is not None else state.get("keep", 4)))
     image = str(state.get("image") or "")
     image_id = str(state.get("image_id") or "")
     if state.get("run_id"):
@@ -603,6 +657,7 @@ def save_slots_for_container(
                 log(f"[slot-cache] warning: expected {tmp_path} was not written")
                 return
 
+            _rotate_slot_cache(cache_dir, slot_id, keep)
             os.replace(tmp_path, final_path)
             meta = {
                 "saved_at": datetime.now(timezone.utc).isoformat(),
@@ -624,9 +679,10 @@ def save_slots_for_container(
 
             sec = save_ms / 1000.0
             mib_s = (n_written / MIB / sec) if sec > 0 else 0.0
+            keep_note = f" (keep={keep})" if keep > 1 else ""
             log(
                 f"[slot-cache] saved slot {slot_id} -> {final_name}: "
-                f"{n_saved} tokens, {n_written / GIB:.2f} GiB in {sec:.2f}s ({mib_s:.1f} MiB/s)"
+                f"{n_saved} tokens, {n_written / GIB:.2f} GiB in {sec:.2f}s ({mib_s:.1f} MiB/s){keep_note}"
             )
         except (OSError, ValueError) as exc:
             log(f"[slot-cache] warning saving slot {slot_id}: {exc}")
@@ -682,6 +738,7 @@ def cmd_save(args: argparse.Namespace) -> int:
         args.save_timeout,
         wait_busy=args.wait_busy,
         skip_unchanged=args.skip_unchanged,
+        keep_override=args.keep,
     )
     return 0 if ok else 1
 
@@ -705,6 +762,7 @@ def cmd_save_all(args: argparse.Namespace) -> int:
             wait_busy=0.0,
             skip_unchanged=args.skip_unchanged,
             quiet_unavailable=True,
+            keep_override=args.keep,
         )
     return 0
 
@@ -723,6 +781,7 @@ def cmd_stop(args: argparse.Namespace) -> int:
             args.save_timeout,
             wait_busy=args.wait_busy,
             skip_unchanged=args.skip_unchanged,
+            keep_override=args.keep,
         )
     except Exception as exc:
         log(f"[slot-cache] warning during save before stop: {exc}")
@@ -752,14 +811,21 @@ def cmd_status(args: argparse.Namespace) -> int:
         print(f"No cache directories under {root}")
         return 0
 
+    bin_pattern = re.compile(r"^slot-(\d+)(?:\.(\d+))?\.bin$")
     for sub in subdirs:
-        bins = sorted(sub.glob("slot-[0-9]*.bin"))
-        bins = [b for b in bins if not b.name.endswith(".tmp.bin")]
+        matched: list[tuple[tuple[int, int], Path]] = []
+        for b in sub.glob("slot-*.bin"):
+            m = bin_pattern.match(b.name)
+            if m:
+                sid = int(m.group(1))
+                gen = int(m.group(2)) if m.group(2) is not None else 0
+                matched.append(((sid, gen), b))
+        matched.sort(key=lambda item: item[0])
         print(f"[{sub.name}] ({sub})")
-        if not bins:
+        if not matched:
             print("  (empty)")
             continue
-        for b in bins:
+        for _, b in matched:
             size_gib = b.stat().st_size / GIB
             slot_stem = b.stem
             meta_path = sub / f"{slot_stem}.meta.json"
@@ -787,6 +853,7 @@ def main() -> int:
     p_start.add_argument("--cache-dir", required=True)
     p_start.add_argument("--slots", type=int, required=True)
     p_start.add_argument("--min-tokens", type=int, default=2048)
+    p_start.add_argument("--keep", type=int, default=4, help="Number of slot-cache generations to keep per slot on disk")
     p_start.add_argument("--restore-timeout", type=float, default=180.0)
     p_start.add_argument("--image", default="")
     p_start.add_argument("cmd", nargs=argparse.REMAINDER)
@@ -794,18 +861,21 @@ def main() -> int:
     p_save = sub.add_parser("save", help="Save slots for a running container")
     p_save.add_argument("--container", required=True)
     p_save.add_argument("--min-tokens", type=int, default=None)
+    p_save.add_argument("--keep", type=int, default=None)
     p_save.add_argument("--save-timeout", type=float, default=100.0)
     p_save.add_argument("--wait-busy", type=float, default=0.0)
     p_save.add_argument("--skip-unchanged", action="store_true")
 
     p_save_all = sub.add_parser("save-all", help="Best-effort idle slot save across all live containers")
     p_save_all.add_argument("--min-tokens", type=int, default=None)
+    p_save_all.add_argument("--keep", type=int, default=None)
     p_save_all.add_argument("--save-timeout", type=float, default=90.0)
     p_save_all.add_argument("--skip-unchanged", action="store_true")
 
     p_stop = sub.add_parser("stop", help="Save slots (best-effort) and stop container")
     p_stop.add_argument("--container", required=True)
     p_stop.add_argument("--min-tokens", type=int, default=None)
+    p_stop.add_argument("--keep", type=int, default=None)
     p_stop.add_argument("--save-timeout", type=float, default=80.0)
     p_stop.add_argument("--wait-busy", type=float, default=20.0)
     p_stop.add_argument("--stop-timeout", type=int, default=15)

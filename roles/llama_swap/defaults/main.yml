@@ -21,10 +21,10 @@ llama_swap_download_models: true
 llama_swap_hf_token: "{{ vault_hf_token | default('') }}"
 
 # llama.cpp container images (built on-host for target GPU architecture)
-# Includes PR #35028 (NemoChonk support) and PR #35052 (built-in NemoChonk MTP).
-# 0e66caddc is the documented baseline for the Heretic GGUF; regression-test
-# existing models after a bump.
-llama_swap_llama_ref: "0e66caddc718cfabf35b7c04c4097a8cfa26eb4e"
+# Pinned to a llama.cpp with NemoChonk, DFlash-2, and Muse Glimmer 1.5 vision
+# support. PR #35154 (hybrid SWA KV cache) is still open; Muse uses FP16 KV.
+# Regression-test existing models after a bump.
+llama_swap_llama_ref: "8f3abefc738d5bd2a69160ec861281716094ece5"
 llama_swap_amdgpu_target: "gfx1201"
 llama_swap_rocm_base_image: "localhost/llama-rocm:10.2-{{ llama_swap_amdgpu_target }}"
 llama_swap_rocm_image: "localhost/llama-rocm:1.1.0"
@@ -45,6 +45,7 @@ llama_swap_send_loading_state: false
 llama_swap_global_ttl: 3600
 llama_swap_unload_timeout: 120
 llama_swap_cache_save_interval: "15m"
+llama_swap_slot_cache_keep: 4
 
 # Declarative swap groups, shared files, models, and retired models (per host in host_vars/)
 llama_swap_groups: {}

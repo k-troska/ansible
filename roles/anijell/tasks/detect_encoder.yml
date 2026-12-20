@@ -60,6 +60,11 @@
       reason: "{{ anijell_gpu_detection.reason }}"
       warnings: "{{ anijell_gpu_detection.warnings }}"
 
+- name: Initialize NVIDIA UVM device nodes before container passthrough discovery
+  ansible.builtin.command: /usr/bin/nvidia-modprobe -u
+  when: anijell_resolved_encoder == 'nvidia'
+  changed_when: false
+
 - name: Inspect GPU device nodes for container passthrough
   ansible.builtin.stat:
     path: "{{ item }}"

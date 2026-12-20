@@ -27,6 +27,7 @@
           'cache_subdir': _llama_swap_container_cfg.cache_subdir | default(item.cache_subdir | default(_llama_swap_model_slug)),
           'image': _llama_swap_container_cfg.image | default(item.image | default('')),
           'slots': _llama_swap_container_cfg.slots | default(item.slots | default(1)) | int,
+          'cache_keep': _llama_swap_container_cfg.cache_keep | default(item.cache_keep | default(llama_swap_slot_cache_keep)) | int,
           'env': _llama_swap_container_cfg.env | default(item.env | default({})),
           'min_tokens': _llama_swap_container_cfg.min_tokens | default(item.min_tokens | default(2048)) | int,
           'wait_busy': _llama_swap_container_cfg.wait_busy | default(item.wait_busy | default(20)) | int,
@@ -62,6 +63,7 @@
           'cache_subdir': _llama_swap_container_cfg.cache_subdir | default(item.cache_subdir | default(_llama_swap_model_slug)),
           'image': _llama_swap_container_cfg.image | default(item.image | default('')),
           'slots': _llama_swap_container_cfg.slots | default(item.slots | default(1)) | int,
+          'cache_keep': _llama_swap_container_cfg.cache_keep | default(item.cache_keep | default(llama_swap_slot_cache_keep)) | int,
           'env': _llama_swap_container_cfg.env | default(item.env | default({})),
           'min_tokens': _llama_swap_container_cfg.min_tokens | default(item.min_tokens | default(2048)) | int,
           'wait_busy': _llama_swap_container_cfg.wait_busy | default(item.wait_busy | default(20)) | int,
@@ -140,6 +142,7 @@
       - item.id is string and (item.id | length) > 0
       - item.display_name is string and (item.display_name | length) > 0
       - item.backend in ['rocm', 'vulkan']
+      - (item.cache_keep | int) >= 1
       - (item.llama_args | default([]) | length) > 0
     fail_msg: "Model {{ item.id | default('?') }} must define id, display_name, backend (rocm|vulkan), and non-empty llama_args."
     quiet: true

@@ -46,6 +46,7 @@ models:
       --cache-dir {{ cache_dir }}
       --slots {{ model.slots | int }}
       --min-tokens {{ model.min_tokens | int }}
+      --keep {{ model.cache_keep | int }}
       --image {{ image_ref }}
       --
       /usr/bin/podman run --replace --rm --init
@@ -80,7 +81,7 @@ models:
       --slot-save-path /slot-cache/
       --host 0.0.0.0 --port 8080
       --metrics --slots
-    cmdStop: "{{ llama_swap_runner_path }} stop --container {{ model.container_name }} --min-tokens {{ model.min_tokens | int }} --wait-busy {{ model.wait_busy | int }} --save-timeout {{ model.save_timeout | int }} --stop-timeout {{ model.stop_timeout | int }} --skip-unchanged"
+    cmdStop: "{{ llama_swap_runner_path }} stop --container {{ model.container_name }} --min-tokens {{ model.min_tokens | int }} --keep {{ model.cache_keep | int }} --wait-busy {{ model.wait_busy | int }} --save-timeout {{ model.save_timeout | int }} --stop-timeout {{ model.stop_timeout | int }} --skip-unchanged"
 
 {% endfor %}
 {% endif %}

@@ -41,6 +41,9 @@ Environment=LD_LIBRARY_PATH=/usr/lib64
 PublishPort={{ anijell_bind_address }}:{{ anijell_ui_port }}:{{ anijell_ui_port }}
 
 [Service]
+{% if anijell_resolved_encoder == 'nvidia' %}
+ExecStartPre=/usr/bin/nvidia-modprobe -u
+{% endif %}
 Restart=always
 TimeoutStartSec=90
 

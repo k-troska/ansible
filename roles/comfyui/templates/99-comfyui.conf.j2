@@ -7,6 +7,9 @@ Listen {{ inst.https_port | int }} https
 <VirtualHost *:{{ inst.https_port | int }}>
     ServerName {{ comfyui_httpd_server_name }}
 
+    # ComfyUI's workflow API uses encoded slashes in nested user-data paths.
+    AllowEncodedSlashes NoDecode
+
     SSLEngine on
     SSLCertificateFile {{ comfyui_httpd_ssl_cert_path }}
     SSLCertificateKeyFile {{ comfyui_httpd_ssl_key_path }}
@@ -21,7 +24,7 @@ Listen {{ inst.https_port | int }} https
     ProxyPass /ws ws://127.0.0.1:{{ inst.internal_port | int }}/ws
     ProxyPassReverse /ws ws://127.0.0.1:{{ inst.internal_port | int }}/ws
 
-    ProxyPass / http://127.0.0.1:{{ inst.internal_port | int }}/
+    ProxyPass / http://127.0.0.1:{{ inst.internal_port | int }}/ nocanon
     ProxyPassReverse / http://127.0.0.1:{{ inst.internal_port | int }}/
 
     ErrorLog {{ log_dir }}/comfyui-{{ inst.name }}-ssl-error.log
@@ -33,6 +36,9 @@ Listen {{ inst.https_port | int }}
 <VirtualHost *:{{ inst.https_port | int }}>
     ServerName {{ comfyui_httpd_server_name }}
 
+    # ComfyUI's workflow API uses encoded slashes in nested user-data paths.
+    AllowEncodedSlashes NoDecode
+
     ProxyPreserveHost On
     ProxyRequests Off
     ProxyTimeout {{ comfyui_httpd_proxy_timeout | int }}
@@ -40,7 +46,7 @@ Listen {{ inst.https_port | int }}
     ProxyPass /ws ws://127.0.0.1:{{ inst.internal_port | int }}/ws
     ProxyPassReverse /ws ws://127.0.0.1:{{ inst.internal_port | int }}/ws
 
-    ProxyPass / http://127.0.0.1:{{ inst.internal_port | int }}/
+    ProxyPass / http://127.0.0.1:{{ inst.internal_port | int }}/ nocanon
     ProxyPassReverse / http://127.0.0.1:{{ inst.internal_port | int }}/
 
     ErrorLog {{ log_dir }}/comfyui-{{ inst.name }}-error.log
