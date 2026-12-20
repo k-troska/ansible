@@ -40,9 +40,10 @@ Ansible-powered automation for issuing, renewing, and distributing Let's Encrypt
 │   ├── solar_hub_mcp/                 # Solar Hub MCP Podman Quadlet & /mcp drop-in
 │   ├── web_browse/                    # SearXNG + Crawl4AI Podman Quadlets & DNS watchdog
 │   ├── llama_swap/                    # Rootful llama-swap (ROCm/Vulkan Podman, slot-cache, vram-cleanup, HTTPS proxy)
-│   └── comfyui/                       # Rootful ComfyUI ROCm Quadlets & HTTPS/WebSocket proxy
+│   ├── comfyui/                       # Rootful ComfyUI ROCm Quadlets & HTTPS/WebSocket proxy
+│   └── ntp/                           # IPv4-only LAN NTP servers using Chrony
 ├── requirements.yml                   # Core-only Ansible Galaxy manifest
-├── site.yml                           # Main playbook (17 plays, one tag per role)
+├── site.yml                           # Main playbook (18 plays, one tag per role)
 └── setup-local.sh                     # Bootstraps local Python venv with ansible-core
                                        # (execution runner lives in ../ansible-inventory/run.sh)
 ```
@@ -202,6 +203,41 @@ Baseline OS configuration applied to every Linux server before the service plays
 - **Auto-detected GPU power cap (`tasks/gpu_power_cap.yml`):** Probes `/sys/bus/pci/devices/*/device` for `linux_gpu_power_cap_pci_device_id` (default `0x7551`). When detected, deploys and enables `gpu-power-cap.service` (`linux_gpu_power_cap_microwatts`, default `210000000`) and runs it on unit change; when not detected, disables and removes `gpu-power-cap.service` if present.
 - **Optional Supermicro IPMI fan control (`tasks/fan_control.yml`):** Opt-in per host via `linux_fan_control_enabled: true` (set on `ai.local.ktroska.pl`). Installs `ipmitool`, deploys `/usr/local/bin/supermicro-fan-control.sh` and `supermicro-fan-control.service`, and drives Supermicro IPMI fan zones from hwmon temperatures in `linux_fan_control_zones` (zone 0 = CPU via `k10temp`, zone 1 = FANA/FANB via `nvme` sensors, matched by hwmon *name* so index shifts across boots don't matter). Per zone: duty ramps linearly from `min_duty` (floor 30%, the BMC's 0x1e clamp) to 100% at `max_temp` (80 °C CPU / 70 °C NVMe by default; zone 1 stays at 30% through 55 °C), quantized to 5% plateaus, fail-safe 100% on sensor/IPMI errors. Duties are read back from the BMC after every write and re-verified each cycle (the H12SSL-i BMC silently overrides duties after fan-mode switches). The service waits for `/dev/ipmi0` at startup (the `ipmi_si` module initializes late after boot, `linux_fan_control_ipmi_ready_timeout`). The script switches the BMC to manual (Full) fan mode while running; on stop it restores Standard mode (`0x00`) so the BMC resumes automatic fan control instead of pinning zones to 100%. Disabling the variable stops and removes the service and script.
 - Run only this part: `../ansible-inventory/run.sh --tags linux`.
+
+---
+
+## 10. Local NTP servers (`[ntp]` / `roles/ntp`)
+
+The `ntp` inventory group runs Chrony as an NTP server on both `server` and
+`ai`. Each node keeps its public upstream pool and serves NTP only to the IPv4
+CIDRs in `inventory/group_vars/ntp.yml`:
+
+- `127.0.0.0/8` (local administration)
+- `10.0.0.0/8`
+- `172.16.0.0/12`
+- `192.168.0.0/16`
+
+No IPv6 client CIDRs are configured. Chrony's `allow` directives and
+source-restricted firewalld/UFW rules both enforce the allowlist. `local
+stratum 10` lets a node serve its local clock if an upstream becomes
+unavailable.
+
+Offline clients can use the nodes' LAN addresses directly, for example:
+
+```text
+server 192.168.1.38 iburst
+server 192.168.1.25 iburst
+```
+
+Deploy only this role with:
+
+```bash
+../ansible-inventory/run.sh --limit ntp --tags ntp --check --diff
+../ansible-inventory/run.sh --limit ntp --tags ntp
+```
+
+For remote runs, provide `ANSIBLE_BECOME_PASS` from the inventory repo's
+`.env` as described in its `AGENTS.md`.
 
 ---
 

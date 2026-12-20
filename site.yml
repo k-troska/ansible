@@ -17,6 +17,15 @@
   roles:
     - role: firewall
 
+- name: Configure local NTP servers
+  hosts: ntp
+  become: true
+  gather_facts: true
+  tags:
+    - ntp
+  roles:
+    - role: ntp
+
 - name: Setup and manage Let's Encrypt certificates via OVH DNS
   hosts: cert_servers
   become: true

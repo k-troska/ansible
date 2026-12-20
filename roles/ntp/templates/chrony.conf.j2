@@ -1,0 +1,18 @@
+# Managed by Ansible. Local changes may be overwritten.
+pool {{ ntp_upstream_pool }} iburst
+{% if ansible_facts['os_family'] == 'RedHat' %}
+sourcedir /run/chrony-dhcp
+{% endif %}
+driftfile {{ ntp_driftfile }}
+makestep 1.0 3
+rtcsync
+{% if ansible_facts['os_family'] == 'RedHat' %}
+ntsdumpdir /var/lib/chrony
+leapseclist /usr/share/zoneinfo/leap-seconds.list
+{% endif %}
+logdir /var/log/chrony
+
+{% for cidr in ntp_allowed_ipv4_cidrs %}
+allow {{ cidr }}
+{% endfor %}
+local stratum {{ ntp_local_stratum }}

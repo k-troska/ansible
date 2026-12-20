@@ -1,0 +1,5 @@
+---
+- name: Restart Chrony
+  ansible.builtin.service:
+    name: "{{ ntp_service_name }}"
+    state: restarted

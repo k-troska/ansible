@@ -1,0 +1,9 @@
+---
+ntp_package: chrony
+ntp_service_name: "{{ 'chronyd' if ansible_facts['os_family'] == 'RedHat' else 'chrony' }}"
+ntp_config_path: /etc/chrony.conf
+ntp_port: 123
+ntp_upstream_pool: "2.fedora.pool.ntp.org"
+ntp_allowed_ipv4_cidrs: []
+ntp_local_stratum: 10
+ntp_driftfile: "{{ '/var/lib/chrony/drift' if ansible_facts['os_family'] == 'RedHat' else '/var/lib/chrony/chrony.drift' }}"

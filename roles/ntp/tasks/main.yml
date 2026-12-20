@@ -1,0 +1,45 @@
+---
+- name: Validate NTP configuration
+  ansible.builtin.assert:
+    that:
+      - ntp_allowed_ipv4_cidrs is iterable
+      - ntp_allowed_ipv4_cidrs | length > 0
+      - ((ntp_allowed_ipv4_cidrs | select('match', '^[0-9.]+/[0-9]{1,2}$') | list | length) == (ntp_allowed_ipv4_cidrs | length))
+      - ntp_local_stratum | int >= 0
+      - ntp_local_stratum | int <= 15
+    fail_msg: >-
+      ntp_allowed_ipv4_cidrs must contain IPv4 CIDRs, and ntp_local_stratum
+      must be between 0 and 15.
+
+- name: Install Chrony
+  ansible.builtin.package:
+    name: "{{ ntp_package }}"
+    state: present
+
+- name: Deploy Chrony configuration
+  ansible.builtin.template:
+    src: chrony.conf.j2
+    dest: "{{ ntp_config_path }}"
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Restart Chrony
+
+- name: Allow NTP only from configured IPv4 sources
+  ansible.builtin.include_role:
+    name: firewall
+    tasks_from: allow_source_port.yml
+  vars:
+    firewall_source_cidrs: "{{ ntp_allowed_ipv4_cidrs }}"
+    firewall_source_family: ipv4
+    firewall_source_port: "{{ ntp_port }}"
+    firewall_source_protocol: udp
+
+- name: Apply Chrony and firewall handlers
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start Chrony
+  ansible.builtin.systemd:
+    name: "{{ ntp_service_name }}"
+    enabled: true
+    state: started

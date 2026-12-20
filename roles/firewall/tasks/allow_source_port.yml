@@ -1,0 +1,129 @@
+---
+- name: Validate source-restricted port inputs
+  ansible.builtin.assert:
+    that:
+      - firewall_source_cidrs is iterable
+      - firewall_source_cidrs | length > 0
+      - firewall_source_family in ['ipv4', 'ipv6']
+      - firewall_source_port | string is match('^[0-9]+$')
+      - firewall_source_protocol in ['tcp', 'udp']
+    fail_msg: >-
+      firewall/allow_source_port.yml requires a list of source CIDRs, an
+      ipv4/ipv6 family, a numeric port, and a tcp/udp protocol.
+
+- name: Check if firewall-cmd exists
+  ansible.builtin.stat:
+    path: /usr/bin/firewall-cmd
+  register: _fw_source_cmd
+  when: ansible_facts['os_family'] == 'RedHat'
+
+- name: Check firewalld active state
+  ansible.builtin.command: firewall-cmd --state
+  register: _fw_source_state
+  check_mode: false
+  failed_when: false
+  changed_when: false
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - _fw_source_cmd.stat.exists | default(false)
+
+- name: Query permanent source-restricted firewalld rules
+  ansible.builtin.command:
+    argv:
+      - firewall-cmd
+      - --permanent
+      - --query-rich-rule
+      - 'rule family="{{ firewall_source_family }}" source address="{{ item }}" port port="{{ firewall_source_port }}" protocol="{{ firewall_source_protocol }}" accept'
+  loop: "{{ firewall_source_cidrs }}"
+  register: _fw_source_perm_checks
+  check_mode: false
+  failed_when: false
+  changed_when: false
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - _fw_source_cmd.stat.exists | default(false)
+    - _fw_source_state.rc | default(1) == 0
+
+- name: Add missing permanent source-restricted firewalld rules
+  ansible.builtin.command:
+    argv:
+      - firewall-cmd
+      - --permanent
+      - --add-rich-rule
+      - 'rule family="{{ firewall_source_family }}" source address="{{ item.item }}" port port="{{ firewall_source_port }}" protocol="{{ firewall_source_protocol }}" accept'
+  loop: "{{ _fw_source_perm_checks.results | default([]) }}"
+  changed_when: true
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - _fw_source_cmd.stat.exists | default(false)
+    - _fw_source_state.rc | default(1) == 0
+    - item.rc is defined
+    - item.rc != 0
+
+- name: Query runtime source-restricted firewalld rules
+  ansible.builtin.command:
+    argv:
+      - firewall-cmd
+      - --query-rich-rule
+      - 'rule family="{{ firewall_source_family }}" source address="{{ item }}" port port="{{ firewall_source_port }}" protocol="{{ firewall_source_protocol }}" accept'
+  loop: "{{ firewall_source_cidrs }}"
+  register: _fw_source_rt_checks
+  check_mode: false
+  failed_when: false
+  changed_when: false
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - _fw_source_cmd.stat.exists | default(false)
+    - _fw_source_state.rc | default(1) == 0
+
+- name: Add missing runtime source-restricted firewalld rules
+  ansible.builtin.command:
+    argv:
+      - firewall-cmd
+      - --add-rich-rule
+      - 'rule family="{{ firewall_source_family }}" source address="{{ item.item }}" port port="{{ firewall_source_port }}" protocol="{{ firewall_source_protocol }}" accept'
+  loop: "{{ _fw_source_rt_checks.results | default([]) }}"
+  changed_when: true
+  when:
+    - ansible_facts['os_family'] == 'RedHat'
+    - _fw_source_cmd.stat.exists | default(false)
+    - _fw_source_state.rc | default(1) == 0
+    - item.rc is defined
+    - item.rc != 0
+
+- name: Check if UFW exists
+  ansible.builtin.stat:
+    path: /usr/sbin/ufw
+  register: _fw_source_ufw_cmd
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: Check UFW active status
+  ansible.builtin.command: ufw status
+  register: _fw_source_ufw_status
+  check_mode: false
+  failed_when: false
+  changed_when: false
+  when:
+    - ansible_facts['os_family'] == 'Debian'
+    - _fw_source_ufw_cmd.stat.exists | default(false)
+
+- name: Allow source-restricted port in UFW
+  ansible.builtin.command:
+    argv:
+      - ufw
+      - allow
+      - from
+      - "{{ item }}"
+      - to
+      - any
+      - port
+      - "{{ firewall_source_port }}"
+      - proto
+      - "{{ firewall_source_protocol }}"
+  loop: "{{ firewall_source_cidrs }}"
+  register: _fw_source_ufw_allows
+  changed_when: "'Skipping adding existing rule' not in _fw_source_ufw_allows.stdout"
+  when:
+    - ansible_facts['os_family'] == 'Debian'
+    - _fw_source_ufw_cmd.stat.exists | default(false)
+    - "'Status: active' in _fw_source_ufw_status.stdout | default('')"
