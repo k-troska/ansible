@@ -23,7 +23,9 @@ RUN git init /src && \
     cd /src && \
     git remote add origin https://github.com/ggml-org/llama.cpp.git && \
     git fetch --depth 1 origin "${LLAMA_REF}" && \
-    git checkout FETCH_HEAD
+    git checkout FETCH_HEAD{% for sha in llama_swap_llama_cherry_picks | default([]) %} && \
+    git fetch --depth 2 origin "{{ sha }}" && \
+    git -c user.name=llama-swap -c user.email=llama-swap@local cherry-pick "{{ sha }}"{% endfor %}
 
 RUN cmake -S /src -B /src/build -G Ninja \
         -DCMAKE_BUILD_TYPE=Release \

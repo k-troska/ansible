@@ -21,10 +21,16 @@ llama_swap_download_models: true
 llama_swap_hf_token: "{{ vault_hf_token | default('') }}"
 
 # llama.cpp container images (built on-host for target GPU architecture)
-# Pinned to a llama.cpp with NemoChonk, DFlash-2, and Muse Glimmer 1.5 vision
-# support. PR #35154 (hybrid SWA KV cache) is still open; Muse uses FP16 KV.
-# Regression-test existing models after a bump.
-llama_swap_llama_ref: "8f3abefc738d5bd2a69160ec861281716094ece5"
+# Pinned to a llama.cpp with NemoChonk (including PR #35206 recurrent rollback),
+# DFlash-2, Muse Glimmer 1.5 vision, TEKKEN case-splitting fix, and Vulkan fused
+# MoE / command-buffer reuse. PR #35154 (hybrid SWA KV cache) is still open; Muse
+# uses FP16 KV. Regression-test existing models after a bump.
+llama_swap_llama_ref: "18e1bd7e513971330432b4d0f5b217cf5237dbc1"
+# Optional list of llama.cpp commit SHAs to cherry-pick onto llama_swap_llama_ref
+# (fetched with --depth 2 from ggml-org/llama.cpp). Drop entries once merged upstream.
+# - 8874766a40dc6cb2f4a28335419fae83ec15d404: PR #35176 (pass indexer_top_k as n_kv_max for NemoChonk sparse FA)
+llama_swap_llama_cherry_picks:
+  - "8874766a40dc6cb2f4a28335419fae83ec15d404"
 llama_swap_amdgpu_target: "gfx1201"
 llama_swap_rocm_base_image: "localhost/llama-rocm:10.2-{{ llama_swap_amdgpu_target }}"
 llama_swap_rocm_image: "localhost/llama-rocm:1.1.0"
