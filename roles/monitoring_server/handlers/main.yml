@@ -1,0 +1,18 @@
+---
+- name: Restart Prometheus
+  ansible.builtin.systemd:
+    name: prometheus.service
+    state: restarted
+  when: not (ansible_check_mode | bool) or ('prometheus.service' in _monitoring_server_service_facts.get('ansible_facts', {}).get('services', {}))
+
+- name: Restart Alertmanager
+  ansible.builtin.systemd:
+    name: prometheus-alertmanager.service
+    state: restarted
+  when: not (ansible_check_mode | bool) or ('prometheus-alertmanager.service' in _monitoring_server_service_facts.get('ansible_facts', {}).get('services', {}))
+
+- name: Restart Grafana
+  ansible.builtin.systemd:
+    name: grafana-server.service
+    state: restarted
+  when: not (ansible_check_mode | bool) or ('grafana-server.service' in _monitoring_server_service_facts.get('ansible_facts', {}).get('services', {}))

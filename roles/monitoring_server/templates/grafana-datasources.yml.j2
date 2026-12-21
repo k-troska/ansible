@@ -1,0 +1,11 @@
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: "http://{{ monitoring_server_bind_address }}:{{ monitoring_server_prometheus_port }}"
+    isDefault: true
+    editable: false
+    jsonData:
+      timeInterval: {{ monitoring_server_scrape_interval }}

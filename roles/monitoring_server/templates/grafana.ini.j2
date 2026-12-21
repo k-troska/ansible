@@ -1,0 +1,38 @@
+# Managed by Ansible.
+[server]
+protocol = http
+http_addr = {{ monitoring_server_bind_address }}
+http_port = {{ monitoring_server_grafana_port }}
+domain = {{ monitoring_server_domain }}
+root_url = https://{{ monitoring_server_domain }}/
+serve_from_sub_path = false
+
+[security]
+admin_user = {{ monitoring_server_grafana_admin_user }}
+admin_password = {{ monitoring_server_grafana_admin_password }}
+secret_key = {{ monitoring_server_grafana_secret_key }}
+disable_initial_admin_creation = false
+
+[users]
+allow_sign_up = false
+auto_assign_org_role = Viewer
+
+[auth.anonymous]
+enabled = false
+
+[log]
+mode = console
+level = info
+
+[paths]
+data = /var/lib/grafana
+logs = /var/log/grafana
+plugins = /var/lib/grafana/plugins
+provisioning = {{ monitoring_server_grafana_provisioning_dir }}
+
+[analytics]
+reporting_enabled = false
+check_for_updates = false
+
+[plugins]
+plugin_admin_enabled = false

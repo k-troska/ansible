@@ -160,3 +160,34 @@
     - comfyui
   roles:
     - role: comfyui
+
+- name: Install PostgreSQL exporter on monitored PostgreSQL hosts
+  hosts: postgresql
+  become: true
+  gather_facts: true
+  tags:
+    - monitoring
+    - monitoring_postgresql
+  roles:
+    - role: postgresql_exporter
+      when: postgresql_exporter_enabled | default(true) | bool
+
+- name: Install node exporters on monitored Linux hosts
+  hosts: monitoring_nodes
+  become: true
+  gather_facts: true
+  tags:
+    - monitoring
+    - monitoring_node
+  roles:
+    - role: monitoring_node
+
+- name: Configure central monitoring stack
+  hosts: monitoring
+  become: true
+  gather_facts: true
+  tags:
+    - monitoring
+    - monitoring_server
+  roles:
+    - role: monitoring_server

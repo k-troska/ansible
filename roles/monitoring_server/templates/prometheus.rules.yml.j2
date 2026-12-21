@@ -1,0 +1,99 @@
+# Managed by Ansible.
+groups:
+  - name: homelab.hosts
+    rules:
+{% for host in groups['monitoring_nodes'] | sort %}
+      - alert: HostDown_{{ host | regex_replace('[^a-zA-Z0-9_]', '_') }}
+        expr: up{job="node", host="{{ host }}"} == 0 or absent(up{job="node", host="{{ host }}"})
+        for: 2m
+        labels:
+          severity: critical
+          host: "{{ host }}"
+        annotations:
+          summary: "Host {{ host }} is down"
+          description: "Prometheus cannot scrape node_exporter on {{ host }}."
+{% endfor %}
+      - alert: HighCpuUsage
+        expr: 100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 90
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU usage on {{ '{{' }} $labels.instance {{ '}}' }}"
+          description: "CPU usage has been above 90% for 10 minutes."
+      - alert: HighMemoryUsage
+        expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100 > 90
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "High memory usage on {{ '{{' }} $labels.instance {{ '}}' }}"
+          description: "Less than 10% of memory is available."
+      - alert: RootFilesystemFull
+        expr: (1 - (node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"})) * 100 > 90
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Root filesystem is nearly full on {{ '{{' }} $labels.instance {{ '}}' }}"
+          description: "Less than 10% of the root filesystem is available."
+      - alert: RootFilesystemInodesLow
+        expr: node_filesystem_files_free{mountpoint="/"} / node_filesystem_files{mountpoint="/"} < 0.10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Root filesystem inodes are low on {{ '{{' }} $labels.instance {{ '}}' }}"
+          description: "Less than 10% of root filesystem inodes are free."
+
+  - name: homelab.postgresql
+    rules:
+{% for host in groups['postgresql'] | default([]) | sort %}
+{% if hostvars[host]['postgresql_exporter_enabled'] | default(false) | bool %}
+      - alert: PostgresExporterDown_{{ host | regex_replace('[^a-zA-Z0-9_]', '_') }}
+        expr: up{job="postgres", host="{{ host }}"} == 0 or absent(up{job="postgres", host="{{ host }}"})
+        for: 2m
+        labels:
+          severity: critical
+          host: "{{ host }}"
+        annotations:
+          summary: "PostgreSQL exporter is down on {{ host }}"
+          description: "Prometheus cannot scrape postgres_exporter on {{ host }}."
+{% endif %}
+{% endfor %}
+      - alert: PostgresqlDown
+        expr: pg_up{job="postgres"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL is unreachable on {{ '{{' }} $labels.host {{ '}}' }}"
+          description: "postgres_exporter cannot connect to the PostgreSQL server."
+      - alert: PostgresqlConnectionsHigh
+        expr: >-
+          sum by (host) (pg_stat_database_numbackends{job="postgres",datname!~"template0|template1"})
+          / max by (host) (pg_settings_max_connections{job="postgres"}) > 0.8
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "PostgreSQL connections are high on {{ '{{' }} $labels.host {{ '}}' }}"
+          description: "More than 80% of max_connections is in use."
+      - alert: PostgresqlConnectionsCritical
+        expr: >-
+          sum by (host) (pg_stat_database_numbackends{job="postgres",datname!~"template0|template1"})
+          / max by (host) (pg_settings_max_connections{job="postgres"}) > 0.9
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "PostgreSQL connections are critical on {{ '{{' }} $labels.host {{ '}}' }}"
+          description: "More than 90% of max_connections is in use."
+      - alert: PostgresqlLongRunningTransaction
+        expr: pg_long_running_transactions_oldest_timestamp_seconds{job="postgres"} > 300
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Long-running PostgreSQL transaction on {{ '{{' }} $labels.host {{ '}}' }}"
+          description: "The oldest non-idle transaction has been running for more than 5 minutes."

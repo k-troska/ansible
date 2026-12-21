@@ -1,0 +1,283 @@
+---
+- name: Validate central monitoring configuration
+  ansible.builtin.assert:
+    that:
+      - monitoring_server_domain | length > 0
+      - monitoring_server_bind_address | length > 0
+      - monitoring_server_prometheus_port | int > 0
+      - monitoring_server_prometheus_port | int < 65536
+      - monitoring_server_alertmanager_port | int > 0
+      - monitoring_server_alertmanager_port | int < 65536
+      - monitoring_server_grafana_port | int > 0
+      - monitoring_server_grafana_port | int < 65536
+      - monitoring_server_retention | length > 0
+      - monitoring_server_grafana_admin_password | length >= 16
+      - monitoring_server_grafana_secret_key | length >= 16
+      - monitoring_server_notification_type in ['null', 'email', 'webhook']
+      - monitoring_server_notification_type != 'email' or (monitoring_server_alert_email | length > 0 and monitoring_server_smtp_smarthost | length > 0 and monitoring_server_smtp_from | length > 0)
+      - monitoring_server_notification_type != 'webhook' or monitoring_server_webhook_url | length > 0
+      - monitoring_server_smtp_auth_username | length == 0 or monitoring_server_smtp_auth_password | length > 0
+    fail_msg: "Invalid monitoring_server configuration or missing vaulted credentials."
+
+- name: Validate that every monitored host has a scrape address
+  ansible.builtin.assert:
+    that:
+      - hostvars[monitoring_host]['monitoring_scrape_address'] | default('') | length > 0
+    fail_msg: "Host {{ monitoring_host }} has no monitoring_scrape_address."
+  loop: "{{ groups['monitoring_nodes'] }}"
+  loop_control:
+    loop_var: monitoring_host
+
+- name: Validate PostgreSQL exporter scrape targets
+  ansible.builtin.assert:
+    that:
+      - hostvars[postgresql_host]['postgresql_exporter_scrape_address'] | default('') | length > 0
+      - hostvars[postgresql_host]['postgresql_exporter_port'] | default(0) | int > 0
+      - hostvars[postgresql_host]['postgresql_exporter_port'] | default(0) | int < 65536
+    fail_msg: "PostgreSQL host {{ postgresql_host }} has invalid exporter scrape settings."
+  loop: "{{ groups['postgresql'] | default([]) }}"
+  loop_control:
+    loop_var: postgresql_host
+  when: hostvars[postgresql_host]['postgresql_exporter_enabled'] | default(false) | bool
+
+- name: Ensure monitoring service groups
+  ansible.builtin.group:
+    name: "{{ item }}"
+    system: true
+    state: present
+  loop:
+    - prometheus
+    - grafana
+
+- name: Ensure monitoring service users
+  ansible.builtin.user:
+    name: "{{ item.name }}"
+    group: "{{ item.name }}"
+    system: true
+    create_home: false
+    home: "{{ item.home }}"
+    shell: "{{ item.shell }}"
+    state: present
+  loop:
+    - { name: prometheus, home: /var/lib/prometheus, shell: /sbin/nologin }
+    - { name: grafana, home: /var/lib/grafana, shell: /sbin/nologin }
+
+- name: Install central monitoring packages
+  ansible.builtin.package:
+    name: "{{ monitoring_server_package_names }}"
+    state: present
+
+- name: Inspect SELinux mode
+  ansible.builtin.command:
+    argv:
+      - getenforce
+  register: _monitoring_server_selinux_mode
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Inspect SELinux booleans
+  ansible.builtin.command:
+    argv:
+      - semanage
+      - boolean
+      - -l
+  register: _monitoring_server_selinux_booleans
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when:
+    - _monitoring_server_selinux_mode.rc == 0
+    - _monitoring_server_selinux_mode.stdout | trim != 'Disabled'
+
+- name: Allow Grafana to connect to Prometheus under SELinux
+  ansible.builtin.command:
+    argv:
+      - setsebool
+      - -P
+      - grafana_can_tcp_connect_prometheus_port
+      - "on"
+  changed_when: true
+  when:
+    - _monitoring_server_selinux_mode.rc == 0
+    - _monitoring_server_selinux_mode.stdout | trim != 'Disabled'
+    - _monitoring_server_selinux_booleans.rc == 0
+    - _monitoring_server_selinux_booleans.stdout is search('(?m)^grafana_can_tcp_connect_prometheus_port\\s')
+    - not (_monitoring_server_selinux_booleans.stdout is search('(?m)^grafana_can_tcp_connect_prometheus_port\\s+\\([^,]+,\\s*on\\s*\\)'))
+
+- name: Inspect monitoring units before handling check-mode service changes
+  ansible.builtin.service_facts:
+  register: _monitoring_server_service_facts
+
+- name: Ensure monitoring configuration and data directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    group: "{{ item.group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ monitoring_server_rules_dir }}", owner: root, group: prometheus, mode: '0750' }
+    - { path: "{{ monitoring_server_prometheus_data_dir }}", owner: prometheus, group: prometheus, mode: '0750' }
+    - { path: "{{ monitoring_server_alertmanager_data_dir }}", owner: prometheus, group: prometheus, mode: '0750' }
+    - { path: "{{ monitoring_server_grafana_dashboard_dir }}", owner: grafana, group: grafana, mode: '0755' }
+    - { path: "{{ monitoring_server_grafana_provisioning_dir }}/datasources", owner: root, group: grafana, mode: '0750' }
+    - { path: "{{ monitoring_server_grafana_provisioning_dir }}/dashboards", owner: root, group: grafana, mode: '0750' }
+
+- name: Configure Prometheus arguments
+  ansible.builtin.template:
+    src: prometheus.default.j2
+    dest: "{{ monitoring_server_prometheus_defaults }}"
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Restart Prometheus
+
+- name: Configure Alertmanager arguments
+  ansible.builtin.template:
+    src: alertmanager.default.j2
+    dest: "{{ monitoring_server_alertmanager_defaults }}"
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Restart Alertmanager
+
+- name: Deploy Prometheus configuration
+  ansible.builtin.template:
+    src: prometheus.yml.j2
+    dest: "{{ monitoring_server_prometheus_config }}"
+    owner: root
+    group: prometheus
+    mode: '0640'
+  notify: Restart Prometheus
+
+- name: Deploy Prometheus alert rules
+  ansible.builtin.template:
+    src: prometheus.rules.yml.j2
+    dest: "{{ monitoring_server_rules_file }}"
+    owner: root
+    group: prometheus
+    mode: '0640'
+  notify: Restart Prometheus
+
+- name: Deploy Alertmanager configuration
+  ansible.builtin.template:
+    src: alertmanager.yml.j2
+    dest: "{{ monitoring_server_alertmanager_config }}"
+    owner: root
+    group: prometheus
+    mode: '0640'
+  no_log: true
+  notify: Restart Alertmanager
+
+- name: Configure Grafana
+  ansible.builtin.template:
+    src: grafana.ini.j2
+    dest: "{{ monitoring_server_grafana_config }}"
+    owner: root
+    group: grafana
+    mode: '0640'
+  no_log: true
+  notify: Restart Grafana
+
+- name: Provision Grafana Prometheus datasource
+  ansible.builtin.template:
+    src: grafana-datasources.yml.j2
+    dest: "{{ monitoring_server_grafana_provisioning_dir }}/datasources/prometheus.yml"
+    owner: root
+    group: grafana
+    mode: '0640'
+  notify: Restart Grafana
+
+- name: Provision Grafana dashboard provider
+  ansible.builtin.template:
+    src: grafana-dashboards.yml.j2
+    dest: "{{ monitoring_server_grafana_provisioning_dir }}/dashboards/homelab.yml"
+    owner: root
+    group: grafana
+    mode: '0640'
+  notify: Restart Grafana
+
+- name: Deploy homelab overview dashboard
+  ansible.builtin.copy:
+    src: homelab-overview.json
+    dest: "{{ monitoring_server_grafana_dashboard_file }}"
+    owner: grafana
+    group: grafana
+    mode: '0644'
+  notify: Restart Grafana
+
+- name: Deploy PostgreSQL overview dashboard
+  ansible.builtin.copy:
+    src: postgresql-overview.json
+    dest: "{{ monitoring_server_grafana_postgresql_dashboard_file }}"
+    owner: grafana
+    group: grafana
+    mode: '0644'
+  notify: Restart Grafana
+
+- name: Validate Prometheus configuration
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/promtool
+      - check
+      - config
+      - "{{ monitoring_server_prometheus_config }}"
+  changed_when: false
+  when:
+    - monitoring_server_validate_config | bool
+    - not (ansible_check_mode | bool)
+
+- name: Validate Prometheus alert rules
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/promtool
+      - check
+      - rules
+      - "{{ monitoring_server_rules_file }}"
+  changed_when: false
+  when:
+    - monitoring_server_validate_config | bool
+    - not (ansible_check_mode | bool)
+
+- name: Validate Alertmanager configuration
+  ansible.builtin.command:
+    argv:
+      - /usr/bin/amtool
+      - --no-version-check
+      - check-config
+      - "{{ monitoring_server_alertmanager_config }}"
+  changed_when: false
+  when:
+    - monitoring_server_validate_config | bool
+    - not (ansible_check_mode | bool)
+
+- name: Apply monitoring service handlers
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start central monitoring services
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+    daemon_reload: true
+  loop:
+    - prometheus-alertmanager.service
+    - prometheus.service
+    - grafana-server.service
+  when: not (ansible_check_mode | bool) or (item in _monitoring_server_service_facts.get('ansible_facts', {}).get('services', {}))
+
+- name: Configure Apache reverse proxy for monitoring
+  ansible.builtin.include_role:
+    name: httpd
+    tasks_from: deploy_vhost.yml
+  vars:
+    httpd_vhost_name: "99-monitoring"
+    httpd_vhost_template: "99-monitoring.conf.j2"
+    httpd_vhost_ssl_cert_path: "{{ monitoring_server_cert_path }}"
+    httpd_vhost_ssl_key_path: "{{ monitoring_server_key_path }}"
+    httpd_vhost_ssl_mode: "{{ monitoring_server_httpd_ssl_mode }}"
+    httpd_vhost_enable_proxy: true
+    httpd_vhost_debian_modules:
+      - headers
+  when: monitoring_server_httpd_enabled | bool

@@ -1,0 +1,7 @@
+---
+- name: Restart postgres exporter
+  ansible.builtin.systemd:
+    name: "{{ postgresql_exporter_service_name }}"
+    state: restarted
+    daemon_reload: true
+  when: not (ansible_check_mode | bool) or (postgresql_exporter_service_name in _postgresql_exporter_service_facts.get('ansible_facts', {}).get('services', {}))

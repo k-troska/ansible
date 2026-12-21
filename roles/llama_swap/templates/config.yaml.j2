@@ -73,6 +73,7 @@ models:
       --security-opt label=disable
       --oom-score-adj=500
       --ulimit nofile=65536:65536
+      --ulimit memlock=-1:-1
       -v {{ llama_swap_models_dir }}:/models:ro
       -v {{ cache_dir }}:/slot-cache:rw
       -p 127.0.0.1:__INTERNAL_PORT__:8080

@@ -1,0 +1,47 @@
+---
+monitoring_server_package_names:
+  - prometheus
+  - alertmanager
+  - grafana
+
+monitoring_server_domain: "monitoring.local.example.com"
+monitoring_server_cert_name: "monitoring"
+monitoring_server_cert_path: "/etc/letsencrypt/live/monitoring/fullchain.pem"
+monitoring_server_key_path: "/etc/letsencrypt/live/monitoring/privkey.pem"
+monitoring_server_httpd_enabled: true
+monitoring_server_httpd_ssl_mode: "optional"
+
+monitoring_server_bind_address: "127.0.0.1"
+monitoring_server_prometheus_port: 9090
+monitoring_server_alertmanager_port: 9093
+monitoring_server_grafana_port: 3000
+monitoring_server_scrape_interval: "15s"
+monitoring_server_evaluation_interval: "15s"
+monitoring_server_retention: "30d"
+
+monitoring_server_prometheus_config: "/etc/prometheus/prometheus.yml"
+monitoring_server_alertmanager_config: "/etc/prometheus/alertmanager.yml"
+monitoring_server_rules_dir: "/etc/prometheus/rules"
+monitoring_server_rules_file: "{{ monitoring_server_rules_dir }}/homelab.yml"
+monitoring_server_prometheus_defaults: "/etc/default/prometheus"
+monitoring_server_alertmanager_defaults: "/etc/default/prometheus-alertmanager"
+monitoring_server_prometheus_data_dir: "/var/lib/prometheus/data"
+monitoring_server_alertmanager_data_dir: "/var/lib/prometheus/alertmanager"
+
+monitoring_server_grafana_config: "/etc/grafana/grafana.ini"
+monitoring_server_grafana_provisioning_dir: "/etc/grafana/provisioning"
+monitoring_server_grafana_dashboard_dir: "/var/lib/grafana/dashboards"
+monitoring_server_grafana_dashboard_file: "{{ monitoring_server_grafana_dashboard_dir }}/homelab-overview.json"
+monitoring_server_grafana_postgresql_dashboard_file: "{{ monitoring_server_grafana_dashboard_dir }}/postgresql-overview.json"
+monitoring_server_grafana_admin_user: "admin"
+monitoring_server_grafana_admin_password: "{{ vault_monitoring_grafana_admin_password | default('') }}"
+monitoring_server_grafana_secret_key: "{{ vault_monitoring_grafana_secret_key | default('') }}"
+
+monitoring_server_notification_type: "null"
+monitoring_server_alert_email: "admin@example.com"
+monitoring_server_smtp_smarthost: "localhost:25"
+monitoring_server_smtp_from: "alertmanager@example.com"
+monitoring_server_smtp_auth_username: ""
+monitoring_server_smtp_auth_password: "{{ vault_monitoring_smtp_password | default('') }}"
+monitoring_server_webhook_url: ""
+monitoring_server_validate_config: true

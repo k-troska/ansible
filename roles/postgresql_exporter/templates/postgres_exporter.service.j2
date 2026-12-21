@@ -1,0 +1,29 @@
+[Unit]
+Description=Prometheus PostgreSQL Exporter
+Documentation=https://github.com/{{ postgresql_exporter_repo }}
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User={{ postgresql_exporter_user }}
+Group={{ postgresql_exporter_group }}
+ExecStart={{ postgresql_exporter_bin_path }} --config.file={{ postgresql_exporter_config_file }} --web.listen-address={{ postgresql_exporter_listen_address }}:{{ postgresql_exporter_port }} --datasource.uri-file={{ postgresql_exporter_uri_file }} --datasource.user-file={{ postgresql_exporter_user_file }} --datasource.pass-file={{ postgresql_exporter_password_file }} --collection-timeout={{ postgresql_exporter_collection_timeout }} --collector.postmaster --collector.long_running_transactions
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictRealtime=true
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

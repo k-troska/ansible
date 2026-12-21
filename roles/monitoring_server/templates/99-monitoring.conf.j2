@@ -1,0 +1,44 @@
+# Managed by Ansible.
+{% set log_dir = '${APACHE_LOG_DIR}' if ansible_facts['os_family'] == 'Debian' else '/var/log/httpd' %}
+{% if httpd_ssl_ready | bool %}
+<VirtualHost *:80>
+    ServerName {{ monitoring_server_domain }}
+
+    RewriteEngine On
+    RewriteCond %{HTTPS} off
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+</VirtualHost>
+
+<VirtualHost *:443>
+    ServerName {{ monitoring_server_domain }}
+
+    SSLEngine on
+    SSLCertificateFile {{ monitoring_server_cert_path }}
+    SSLCertificateKeyFile {{ monitoring_server_key_path }}
+
+    SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1
+    SSLCipherSuite HIGH:!aNULL:!MD5:!3DES
+
+    ProxyPreserveHost On
+    ProxyRequests Off
+    ProxyPass / http://{{ monitoring_server_bind_address }}:{{ monitoring_server_grafana_port }}/
+    ProxyPassReverse / http://{{ monitoring_server_bind_address }}:{{ monitoring_server_grafana_port }}/
+    RequestHeader set X-Forwarded-Proto expr=%{REQUEST_SCHEME}
+
+    ErrorLog {{ log_dir }}/monitoring-ssl-error.log
+    CustomLog {{ log_dir }}/monitoring-ssl-access.log combined
+</VirtualHost>
+{% else %}
+<VirtualHost *:80>
+    ServerName {{ monitoring_server_domain }}
+
+    ProxyPreserveHost On
+    ProxyRequests Off
+    ProxyPass / http://{{ monitoring_server_bind_address }}:{{ monitoring_server_grafana_port }}/
+    ProxyPassReverse / http://{{ monitoring_server_bind_address }}:{{ monitoring_server_grafana_port }}/
+    RequestHeader set X-Forwarded-Proto expr=%{REQUEST_SCHEME}
+
+    ErrorLog {{ log_dir }}/monitoring-error.log
+    CustomLog {{ log_dir }}/monitoring-access.log combined
+</VirtualHost>
+{% endif %}

@@ -1,0 +1,39 @@
+# Managed by Ansible.
+global:
+  resolve_timeout: 5m
+{% if monitoring_server_notification_type == 'email' %}
+  smtp_smarthost: "{{ monitoring_server_smtp_smarthost }}"
+  smtp_from: "{{ monitoring_server_smtp_from }}"
+{% if monitoring_server_smtp_auth_username | length > 0 %}
+  smtp_auth_username: "{{ monitoring_server_smtp_auth_username }}"
+  smtp_auth_password: "{{ monitoring_server_smtp_auth_password }}"
+{% endif %}
+{% endif %}
+
+route:
+  receiver: main
+  group_by: ['alertname', 'host']
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+
+receivers:
+  - name: main
+{% if monitoring_server_notification_type == 'email' %}
+    email_configs:
+      - to: "{{ monitoring_server_alert_email }}"
+        send_resolved: true
+{% elif monitoring_server_notification_type == 'webhook' %}
+    webhook_configs:
+      - url: "{{ monitoring_server_webhook_url }}"
+        send_resolved: true
+{% else %}
+    # No notification integrations configured; alerts remain visible in Prometheus and Grafana.
+{% endif %}
+
+inhibit_rules:
+  - source_match:
+      severity: critical
+    target_match:
+      severity: warning
+    equal: ['alertname', 'host']

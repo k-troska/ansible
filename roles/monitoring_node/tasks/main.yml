@@ -1,0 +1,79 @@
+---
+- name: Validate node exporter configuration
+  ansible.builtin.assert:
+    that:
+      - monitoring_node_package | length > 0
+      - monitoring_node_service_name | length > 0
+      - monitoring_node_listen_address | length > 0
+      - monitoring_node_port | int > 0
+      - monitoring_node_port | int < 65536
+      - monitoring_node_allowed_ipv4_cidrs | length > 0
+      - monitoring_node_state in ['started', 'stopped']
+    fail_msg: "Invalid monitoring_node configuration."
+
+- name: Ensure Prometheus service group
+  ansible.builtin.group:
+    name: prometheus
+    system: true
+    state: present
+
+- name: Ensure Prometheus service user
+  ansible.builtin.user:
+    name: prometheus
+    group: prometheus
+    system: true
+    create_home: false
+    home: "{{ monitoring_node_home }}"
+    shell: /sbin/nologin
+    state: present
+
+- name: Install node exporter
+  ansible.builtin.package:
+    name: "{{ monitoring_node_package }}"
+    state: present
+
+- name: Inspect node exporter units before handling check-mode service changes
+  ansible.builtin.service_facts:
+  register: _monitoring_node_service_facts
+
+- name: Ensure node exporter state directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: prometheus
+    group: prometheus
+    mode: '0755'
+  loop:
+    - "{{ monitoring_node_home }}"
+    - "{{ monitoring_node_state_dir }}"
+
+- name: Configure node exporter arguments
+  ansible.builtin.template:
+    src: prometheus-node-exporter.default.j2
+    dest: "{{ monitoring_node_defaults_path }}"
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Restart node exporter
+
+- name: Allow node exporter only from the monitoring server
+  ansible.builtin.include_role:
+    name: firewall
+    tasks_from: allow_source_port.yml
+  vars:
+    firewall_source_cidrs: "{{ monitoring_node_allowed_ipv4_cidrs }}"
+    firewall_source_family: ipv4
+    firewall_source_port: "{{ monitoring_node_port }}"
+    firewall_source_protocol: tcp
+  when: monitoring_node_firewall_enabled | bool
+
+- name: Apply node exporter handlers
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and configure node exporter service
+  ansible.builtin.systemd:
+    name: "{{ monitoring_node_service_name }}"
+    enabled: true
+    state: "{{ monitoring_node_state }}"
+    daemon_reload: true
+  when: not (ansible_check_mode | bool) or (monitoring_node_service_name in _monitoring_node_service_facts.get('ansible_facts', {}).get('services', {}))

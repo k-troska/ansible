@@ -1,0 +1,163 @@
+---
+- name: Validate postgres_exporter configuration
+  ansible.builtin.assert:
+    that:
+      - postgresql_exporter_version | length > 0
+      - postgresql_exporter_arch | length > 0
+      - postgresql_exporter_checksum | length == 64
+      - postgresql_exporter_bin_path | length > 0
+      - postgresql_exporter_listen_address | length > 0
+      - postgresql_exporter_port | int > 0
+      - postgresql_exporter_port | int < 65536
+      - postgresql_exporter_db_host | length > 0
+      - postgresql_exporter_db_port | int > 0
+      - postgresql_exporter_db_port | int < 65536
+      - postgresql_exporter_db_name | length > 0
+      - postgresql_exporter_db_user | length > 0
+      - postgresql_exporter_db_sslmode in ['disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full']
+      - postgresql_exporter_db_password | length >= 16
+      - postgresql_exporter_service_state in ['started', 'stopped']
+    fail_msg: >-
+      Invalid postgres_exporter configuration or missing
+      vault_postgresql_exporter_password.
+
+- name: Ensure postgres exporter service group
+  ansible.builtin.group:
+    name: "{{ postgresql_exporter_group }}"
+    system: true
+    state: present
+
+- name: Ensure postgres exporter service user
+  ansible.builtin.user:
+    name: "{{ postgresql_exporter_user }}"
+    group: "{{ postgresql_exporter_group }}"
+    system: true
+    create_home: false
+    home: /nonexistent
+    shell: /sbin/nologin
+    state: present
+
+- name: Provision PostgreSQL exporter monitoring role
+  ansible.builtin.script:
+    cmd: >-
+      provision_pg_monitor_role.py
+      --role {{ postgresql_exporter_db_user | quote }}
+      --database {{ postgresql_exporter_db_name | quote }}
+      --host {{ postgresql_exporter_db_host | quote }}
+      --port {{ postgresql_exporter_db_port | int }}
+    executable: python3
+  environment:
+    PG_MONITOR_ROLE_PASSWORD: "{{ postgresql_exporter_db_password }}"
+  register: _postgresql_exporter_role_raw
+  changed_when: >-
+    _postgresql_exporter_role_raw.rc == 0
+    and ((_postgresql_exporter_role_raw.stdout_lines | default([]) | map('trim') | select('match', '^\{.*\}$') | list | last | default('{}') | from_json).changed | default(false) | bool)
+  no_log: true
+  when:
+    - postgresql_exporter_manage_db_role | bool
+    - not (ansible_check_mode | bool)
+
+- name: Check if postgres exporter binary is already installed
+  ansible.builtin.stat:
+    path: "{{ postgresql_exporter_bin_path }}"
+  register: _postgresql_exporter_bin_stat
+
+- name: Inspect installed postgres exporter version
+  ansible.builtin.command:
+    argv:
+      - "{{ postgresql_exporter_bin_path }}"
+      - --version
+  register: _postgresql_exporter_bin_version
+  changed_when: false
+  failed_when: false
+  check_mode: false
+  when: _postgresql_exporter_bin_stat.stat.exists
+
+- name: Download, verify, and install postgres exporter binary
+  ansible.builtin.shell:
+    cmd: |
+      set -euo pipefail
+      tmpdir=$(mktemp -d)
+      trap 'rm -rf "$tmpdir"' EXIT
+      archive="postgres_exporter-{{ postgresql_exporter_version }}.linux-{{ postgresql_exporter_arch }}.tar.gz"
+      curl -fsSL "{{ postgresql_exporter_download_url }}" -o "$tmpdir/$archive"
+      printf '%s  %s\n' "{{ postgresql_exporter_checksum }}" "$tmpdir/$archive" | sha256sum -c -
+      tar -xzf "$tmpdir/$archive" -C "$tmpdir"
+      install -Dm755 "$tmpdir/postgres_exporter-{{ postgresql_exporter_version }}.linux-{{ postgresql_exporter_arch }}/postgres_exporter" "{{ postgresql_exporter_bin_path }}"
+    executable: /bin/bash
+  notify: Restart postgres exporter
+  when: >-
+    not _postgresql_exporter_bin_stat.stat.exists
+    or (
+      postgresql_exporter_version not in (_postgresql_exporter_bin_version.stdout | default(''))
+      and postgresql_exporter_version not in (_postgresql_exporter_bin_version.stderr | default(''))
+    )
+
+- name: Ensure postgres exporter configuration directory
+  ansible.builtin.file:
+    path: "{{ postgresql_exporter_config_dir }}"
+    state: directory
+    owner: root
+    group: "{{ postgresql_exporter_group }}"
+    mode: '0750'
+
+- name: Deploy postgres exporter configuration
+  ansible.builtin.template:
+    src: postgres_exporter.yml.j2
+    dest: "{{ postgresql_exporter_config_file }}"
+    owner: root
+    group: "{{ postgresql_exporter_group }}"
+    mode: '0640'
+  notify: Restart postgres exporter
+
+- name: Deploy postgres exporter data source URI
+  ansible.builtin.template:
+    src: postgres_exporter-uri.j2
+    dest: "{{ postgresql_exporter_uri_file }}"
+    owner: root
+    group: "{{ postgresql_exporter_group }}"
+    mode: '0640'
+  notify: Restart postgres exporter
+
+- name: Deploy postgres exporter data source user
+  ansible.builtin.template:
+    src: postgres_exporter-user.j2
+    dest: "{{ postgresql_exporter_user_file }}"
+    owner: root
+    group: "{{ postgresql_exporter_group }}"
+    mode: '0640'
+  notify: Restart postgres exporter
+
+- name: Deploy postgres exporter data source password
+  ansible.builtin.template:
+    src: postgres_exporter-password.j2
+    dest: "{{ postgresql_exporter_password_file }}"
+    owner: root
+    group: "{{ postgresql_exporter_group }}"
+    mode: '0640'
+  no_log: true
+  notify: Restart postgres exporter
+
+- name: Deploy postgres exporter systemd unit
+  ansible.builtin.template:
+    src: postgres_exporter.service.j2
+    dest: "/etc/systemd/system/{{ postgresql_exporter_service_name }}"
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Restart postgres exporter
+
+- name: Inspect postgres exporter unit before handling check-mode service changes
+  ansible.builtin.service_facts:
+  register: _postgresql_exporter_service_facts
+
+- name: Apply postgres exporter handlers
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start postgres exporter service
+  ansible.builtin.systemd:
+    name: "{{ postgresql_exporter_service_name }}"
+    enabled: true
+    state: "{{ postgresql_exporter_service_state }}"
+    daemon_reload: true
+  when: not (ansible_check_mode | bool) or (postgresql_exporter_service_name in _postgresql_exporter_service_facts.get('ansible_facts', {}).get('services', {}))

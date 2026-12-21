@@ -1,0 +1,2 @@
+# Managed by Ansible.
+ARGS='--web.listen-address={{ monitoring_node_listen_address }}:{{ monitoring_node_port }}{% if monitoring_node_listen_address != '127.0.0.1' %} --web.listen-address=127.0.0.1:{{ monitoring_node_port }}{% endif %} --collector.systemd'

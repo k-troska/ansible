@@ -1,0 +1,6 @@
+---
+- name: Restart node exporter
+  ansible.builtin.systemd:
+    name: "{{ monitoring_node_service_name }}"
+    state: restarted
+  when: not (ansible_check_mode | bool) or (monitoring_node_service_name in _monitoring_node_service_facts.get('ansible_facts', {}).get('services', {}))

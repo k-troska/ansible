@@ -1,0 +1,38 @@
+---
+postgresql_exporter_enabled: true
+postgresql_exporter_version: "0.21.1"
+postgresql_exporter_repo: "prometheus-community/postgres_exporter"
+postgresql_exporter_arch_map:
+  x86_64: amd64
+  aarch64: arm64
+postgresql_exporter_arch: "{{ postgresql_exporter_arch_map[ansible_facts['architecture']] | default('') }}"
+postgresql_exporter_checksums:
+  amd64: "02f316da4e9e409749d6f3b25102d3561cb408023110f3653f6514548926ff0c"
+  arm64: "a52fb28b0ae9975b75fb7eb55458941a5960ff05b16d9375816f9c7266c89828"
+postgresql_exporter_checksum: "{{ postgresql_exporter_checksums[postgresql_exporter_arch] | default('') }}"
+postgresql_exporter_download_url: >-
+  https://github.com/{{ postgresql_exporter_repo }}/releases/download/v{{ postgresql_exporter_version }}/postgres_exporter-{{ postgresql_exporter_version }}.linux-{{ postgresql_exporter_arch }}.tar.gz
+
+postgresql_exporter_bin_path: "/usr/local/bin/postgres_exporter"
+postgresql_exporter_user: "postgres_exporter"
+postgresql_exporter_group: "postgres_exporter"
+postgresql_exporter_config_dir: "/etc/postgres_exporter"
+postgresql_exporter_config_file: "{{ postgresql_exporter_config_dir }}/postgres_exporter.yml"
+postgresql_exporter_uri_file: "{{ postgresql_exporter_config_dir }}/uri"
+postgresql_exporter_user_file: "{{ postgresql_exporter_config_dir }}/user"
+postgresql_exporter_password_file: "{{ postgresql_exporter_config_dir }}/password"
+postgresql_exporter_service_name: "postgres_exporter.service"
+postgresql_exporter_service_state: "started"
+
+postgresql_exporter_listen_address: "127.0.0.1"
+postgresql_exporter_port: 9187
+postgresql_exporter_scrape_address: "127.0.0.1"
+postgresql_exporter_collection_timeout: "10s"
+
+postgresql_exporter_manage_db_role: true
+postgresql_exporter_db_host: "127.0.0.1"
+postgresql_exporter_db_port: "{{ postgresql_port | default(5432) }}"
+postgresql_exporter_db_name: "postgres"
+postgresql_exporter_db_sslmode: "disable"
+postgresql_exporter_db_user: "postgres_exporter"
+postgresql_exporter_db_password: "{{ vault_postgresql_exporter_password | default('') }}"

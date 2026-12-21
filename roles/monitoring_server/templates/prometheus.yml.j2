@@ -1,0 +1,59 @@
+# Managed by Ansible.
+global:
+  scrape_interval: {{ monitoring_server_scrape_interval }}
+  evaluation_interval: {{ monitoring_server_evaluation_interval }}
+  external_labels:
+    monitor: ktroska-homelab
+
+rule_files:
+  - "{{ monitoring_server_rules_dir }}/*.yml"
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+            - "{{ monitoring_server_bind_address }}:{{ monitoring_server_alertmanager_port }}"
+
+storage:
+  tsdb:
+    retention:
+      time: {{ monitoring_server_retention }}
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets:
+          - "{{ monitoring_server_bind_address }}:{{ monitoring_server_prometheus_port }}"
+
+  - job_name: alertmanager
+    static_configs:
+      - targets:
+          - "{{ monitoring_server_bind_address }}:{{ monitoring_server_alertmanager_port }}"
+
+  - job_name: node
+    static_configs:
+{% for host in groups['monitoring_nodes'] | sort %}
+      - targets:
+          - "{{ hostvars[host]['monitoring_scrape_address'] }}:{{ monitoring_node_exporter_port }}"
+        labels:
+          host: "{{ host }}"
+{% endfor %}
+{% set postgres_enabled = namespace(value=false) %}
+{% for host in groups['postgresql'] | default([]) %}
+{% if hostvars[host]['postgresql_exporter_enabled'] | default(false) | bool %}
+{% set postgres_enabled.value = true %}
+{% endif %}
+{% endfor %}
+{% if postgres_enabled.value %}
+
+  - job_name: postgres
+    static_configs:
+{% for host in groups['postgresql'] | default([]) | sort %}
+{% if hostvars[host]['postgresql_exporter_enabled'] | default(false) | bool %}
+      - targets:
+          - "{{ hostvars[host]['postgresql_exporter_scrape_address'] }}:{{ hostvars[host]['postgresql_exporter_port'] }}"
+        labels:
+          host: "{{ host }}"
+{% endif %}
+{% endfor %}
+{% endif %}

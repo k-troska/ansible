@@ -1,0 +1,12 @@
+---
+monitoring_node_package: "node-exporter"
+monitoring_node_service_name: "prometheus-node-exporter.service"
+monitoring_node_listen_address: "0.0.0.0"
+monitoring_node_port: 9100
+monitoring_node_firewall_enabled: true
+monitoring_node_allowed_ipv4_cidrs:
+  - "127.0.0.0/8"
+monitoring_node_defaults_path: "/etc/default/prometheus-node-exporter"
+monitoring_node_home: "/var/lib/prometheus"
+monitoring_node_state_dir: "/var/lib/prometheus/node-exporter"
+monitoring_node_state: "started"
