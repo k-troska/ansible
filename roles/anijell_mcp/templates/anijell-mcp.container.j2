@@ -1,7 +1,7 @@
 [Unit]
 Description=Anijell MCP server (Podman Quadlet)
 After=network-online.target anijell.service
-Wants=network-online.target
+Wants=network-online.target anijell.service
 
 [Container]
 Image={{ anijell_mcp_image }}
@@ -25,10 +25,10 @@ Environment=HOME=/var/lib/anijell-mcp
 Environment=XDG_CACHE_HOME=/var/lib/anijell-mcp/.cache
 Environment=PYTHONUNBUFFERED=1
 Volume={{ anijell_mcp_config_file }}:/etc/anijell-mcp/config.yaml:ro,Z
-Volume={{ anijell_core_config_file }}:/etc/anijell/config.yaml:ro,Z
-Volume={{ anijell_core_data_dir }}:/var/lib/anijell:Z
+Volume={{ anijell_core_config_file }}:/etc/anijell/config.yaml:ro,z
+Volume={{ anijell_core_data_dir }}:/var/lib/anijell:z
 Volume={{ anijell_mcp_data_dir }}:/var/lib/anijell-mcp:Z
-{% for path in hostvars[inventory_hostname].anijell_container_shared_paths | default([]) %}
+{% for path in anijell_container_shared_paths %}
 Volume={{ path }}:{{ path }}:z
 {% endfor %}
 PublishPort={{ anijell_mcp_bind_address }}:{{ anijell_mcp_port }}:{{ anijell_mcp_port }}

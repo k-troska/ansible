@@ -121,10 +121,23 @@ podman "${PODMAN_ARGS[@]}" exec "${CONTAINER_NAME}" bash -euo pipefail -c '
     test -f /etc/containers/systemd/anijell.network
 
     test "$(stat -c "%U:%G %a" /etc/anijell/config.yaml)" = "root:anijell 640"
-    test "$(stat -c "%U:%G %a" /var/lib/anijell)" = "anijell:anijell 750"
+    test "$(stat -c "%U:%G %a" /var/lib/anijell)" = "anijell:anijell 2770"
     test -f /opt/anijell/frontend/index.html
 
+    grep -q "^Volume=/etc/anijell/config.yaml:/etc/anijell/config.yaml:ro,z$" /etc/containers/systemd/anijell.container
+    grep -q "^Volume=/var/lib/anijell:/var/lib/anijell:z$" /etc/containers/systemd/anijell.container
+
     podman exec anijell /usr/local/bin/anijell --config /etc/anijell/config.yaml status >/dev/null
+    podman exec anijell python3 -c "
+import yaml
+cfg = yaml.safe_load(open(\"/etc/anijell/config.yaml\"))
+assert cfg[\"metadata\"][\"providers\"] == [\"jellyfin\", \"tmdb\"], cfg[\"metadata\"]
+assert cfg[\"metadata\"][\"omdb_api_key\"] is None, cfg[\"metadata\"]
+assert cfg[\"tmdb\"][\"api_key\"] is None, cfg[\"tmdb\"]
+assert cfg[\"rss\"][\"parsers\"] == [\"regex\"], cfg[\"rss\"]
+assert cfg[\"ingest\"][\"naming_scheme\"] == \"jellyfin_ids\", cfg[\"ingest\"]
+assert cfg[\"ingest\"][\"process_untracked_torrents\"] is True, cfg[\"ingest\"]
+"
 
     python3 -c "
 import urllib.request, json

@@ -11,5 +11,7 @@
       (anijell_use_postgres | default(false) | bool)
       or ((anijell_effective_jellyfin_api_key | default('', true) | length) > 0)
       or ((anijell_effective_transmission_password | default('', true) | length) > 0)
+      or ((vault_anijell_tmdb_api_key | default('', true) | length) > 0)
+      or ((vault_anijell_omdb_api_key | default('', true) | length) > 0)
     }}
   notify: Restart anijell service

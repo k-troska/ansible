@@ -20,9 +20,9 @@ Environment=ANIJELL_CONFIG=/etc/anijell/config.yaml
 Environment=HOME=/var/lib/anijell
 Environment=XDG_CACHE_HOME=/var/lib/anijell/.cache
 Environment=PYTHONUNBUFFERED=1
-Volume={{ anijell_config_file }}:/etc/anijell/config.yaml:ro,Z
-Volume={{ anijell_data_dir }}:/var/lib/anijell:Z
-{% for path in anijell_container_shared_paths | default([]) %}
+Volume={{ anijell_config_file }}:/etc/anijell/config.yaml:ro,z
+Volume={{ anijell_data_dir }}:/var/lib/anijell:z
+{% for path in anijell_container_shared_paths %}
 Volume={{ path }}:{{ path }}:z
 {% endfor %}
 {% if anijell_resolved_encoder in ['vaapi', 'nvidia'] %}

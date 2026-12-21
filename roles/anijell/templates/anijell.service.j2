@@ -13,7 +13,7 @@ Group={{ anijell_group }}
 {% if anijell_effective_supplementary_groups | default([]) | length > 0 %}
 SupplementaryGroups={{ anijell_effective_supplementary_groups | join(' ') }}
 {% endif %}
-UMask=0022
+UMask=0002
 Environment=HOME={{ anijell_data_dir }}
 Environment=XDG_CACHE_HOME={{ anijell_data_dir }}/.cache
 Environment=PYTHONUNBUFFERED=1

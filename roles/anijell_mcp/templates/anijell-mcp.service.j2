@@ -10,7 +10,7 @@ Group={{ anijell_mcp_group }}
 {% if anijell_mcp_effective_supplementary_groups | default([]) | length > 0 %}
 SupplementaryGroups={{ anijell_mcp_effective_supplementary_groups | join(' ') }}
 {% endif %}
-UMask=0022
+UMask=0002
 Environment=HOME={{ anijell_mcp_data_dir }}
 Environment=PYTHONUNBUFFERED=1
 WorkingDirectory={{ anijell_mcp_data_dir }}

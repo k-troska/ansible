@@ -1,5 +1,7 @@
 # Managed by Ansible (anijell role)
 # Resolved encoder: {{ anijell_resolved_encoder }} (configured: {{ anijell_encoder }})
+{% set configured_metadata_providers = anijell_metadata_providers | default(none) %}
+{% set metadata_providers = configured_metadata_providers if configured_metadata_providers is not none else (['jellyfin', 'tmdb'] + (['imdb'] if (vault_anijell_omdb_api_key | default('', true) | length) > 0 else [])) %}
 database: {{ anijell_effective_database | to_json }}
 
 jellyfin:
@@ -45,13 +47,20 @@ libraries:
 {% endfor %}
 
 tmdb:
-  api_key: {{ vault_anijell_tmdb_api_key }}
+  api_key: {{ vault_anijell_tmdb_api_key | to_json }}
   enabled: {{ (anijell_tmdb_enabled | bool) }}
   fallback_enabled: {{ (anijell_tmdb_fallback_enabled | bool) }}
   rate_limit_delay_seconds: {{ anijell_tmdb_rate_limit_delay_seconds | float }}
   max_retries: {{ anijell_tmdb_max_retries | int }}
   retry_delay_seconds: {{ anijell_tmdb_retry_delay_seconds | float }}
   pending_queue_max_age_days: {{ anijell_tmdb_pending_queue_max_age_days | int }}
+
+metadata:
+  providers:
+{% for provider in metadata_providers %}
+    - {{ provider | to_json }}
+{% endfor %}
+  omdb_api_key: {{ vault_anijell_omdb_api_key | to_json }}
 
 rss:
   feeds:
@@ -72,6 +81,12 @@ rss:
 {% endfor %}
   audio_preference: {{ anijell_rss_audio_preference | to_json }}
   prefer_multi_subs: {{ (anijell_rss_prefer_multi_subs | bool) | to_json }}
+{% if anijell_rss_parsers | default([]) | length > 0 %}
+  parsers:
+{% for parser in anijell_rss_parsers %}
+    - {{ parser | to_json }}
+{% endfor %}
+{% endif %}
 
 torrent:
   output_dir: {{ anijell_effective_torrent_output_dir | to_json }}
@@ -104,6 +119,8 @@ ingest:
   ssh_port: {{ anijell_ingest_ssh_port | int }}
   rsync: {{ anijell_ingest_rsync | to_json }}
   refresh_jellyfin: {{ (anijell_ingest_refresh_jellyfin | bool) | to_json }}
+  naming_scheme: {{ anijell_ingest_naming_scheme | to_json }}
+  process_untracked_torrents: {{ (anijell_ingest_process_untracked_torrents | bool) | to_json }}
 
 ui:
   host: {{ anijell_ui_host | to_json }}

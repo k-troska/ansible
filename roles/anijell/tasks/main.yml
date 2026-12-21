@@ -10,6 +10,9 @@
       - anijell_encoder_prefer in ['nvidia', 'vaapi']
       - anijell_encoder_fallback in ['software', 'vaapi', 'nvidia']
       - anijell_service_state in ['started', 'stopped']
+      - anijell_ingest_naming_scheme in ['jellyfin_ids', 'legacy']
+      - anijell_rss_parsers is sequence and anijell_rss_parsers is not string
+      - anijell_metadata_providers is none or (anijell_metadata_providers is sequence and anijell_metadata_providers is not string)
     fail_msg: >-
       Invalid anijell configuration. Check anijell_install_method,
       anijell_encoder, anijell_encoder_prefer, anijell_encoder_fallback,

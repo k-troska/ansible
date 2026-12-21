@@ -99,6 +99,8 @@ anijell_rss_preferred_groups:
   - "ToonsHub"
 anijell_rss_audio_preference: "any"
 anijell_rss_prefer_multi_subs: true
+# Global RSS parser chain; empty uses Anijell's default regex/aniparse/guessit order
+anijell_rss_parsers: []
 
 # Torrent & Transmission settings (supports "auto" discovery from [transmission] group)
 anijell_torrent_output_dir: "auto"
@@ -128,6 +130,8 @@ anijell_ingest_ssh_user: null
 anijell_ingest_ssh_port: 22
 anijell_ingest_rsync: "rsync"
 anijell_ingest_refresh_jellyfin: false
+anijell_ingest_naming_scheme: "jellyfin_ids"
+anijell_ingest_process_untracked_torrents: false
 
 # Web UI & daemon settings
 anijell_ui_host: "0.0.0.0"
@@ -157,3 +161,9 @@ anijell_tmdb_rate_limit_delay_seconds: 0.2
 anijell_tmdb_max_retries: 3
 anijell_tmdb_retry_delay_seconds: 1.0
 anijell_tmdb_pending_queue_max_age_days: 7
+
+# Metadata provider chain
+# null auto-selects jellyfin+tmdb, adding imdb only when vault_anijell_omdb_api_key is set.
+# Set an explicit list (including []) to override.
+anijell_metadata_providers: null
+vault_anijell_omdb_api_key: null

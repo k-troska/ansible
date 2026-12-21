@@ -16,6 +16,23 @@
       Invalid anijell_mcp configuration. Check install methods,
       anijell_mcp_service_state, and anijell_mcp_path.
 
+- name: Discover shared Anijell host paths
+  ansible.builtin.include_role:
+    name: anijell
+    tasks_from: discover_paths.yml
+
+- name: Verify shared Anijell host paths were discovered
+  ansible.builtin.assert:
+    that:
+      - anijell_container_shared_paths is defined
+      - anijell_container_shared_paths is sequence
+      - anijell_container_shared_paths is not string
+      - anijell_container_shared_paths | length > 0
+    fail_msg: >-
+      Shared Anijell host path discovery did not produce
+      anijell_container_shared_paths; refusing to deploy the MCP container
+      without its shared mounts.
+
 - name: Determine whether PostgreSQL client support is needed for anijell_mcp
   ansible.builtin.set_fact:
     anijell_mcp_use_postgres: >-

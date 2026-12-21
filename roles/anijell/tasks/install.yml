@@ -139,11 +139,47 @@
     state: directory
     owner: "{{ anijell_user }}"
     group: "{{ anijell_group }}"
-    mode: '0750'
+    mode: '2770'
   loop:
     - "{{ anijell_data_dir }}"
     - "{{ anijell_data_dir }}/.cache"
     - "{{ anijell_cache_dir }}"
+  loop_control:
+    label: "{{ item }}"
+
+- name: Inspect ACLs on Anijell data directory
+  ansible.builtin.command:
+    argv:
+      - getfacl
+      - -p
+      - "{{ anijell_data_dir }}"
+  register: anijell_data_dir_acls
+  changed_when: false
+  failed_when: false
+
+- name: Grant anijell group write ACL on the shared data directory
+  ansible.builtin.shell: |
+    setfacl -R -m g:{{ anijell_group }}:rwX {{ anijell_data_dir | quote }}
+    setfacl -m d:g:{{ anijell_group }}:rwX {{ anijell_data_dir | quote }}
+  when: >-
+    ('group:' ~ anijell_group ~ ':rwx') not in (anijell_data_dir_acls.stdout | default(''))
+    or ('default:group:' ~ anijell_group ~ ':rwx') not in (anijell_data_dir_acls.stdout | default(''))
+
+- name: Check for an existing Anijell SQLite database
+  ansible.builtin.stat:
+    path: "{{ anijell_database }}"
+  register: anijell_sqlite_db_stat
+  when: not (anijell_use_postgres | default(false) | bool)
+
+- name: Ensure existing Anijell SQLite database is group-writable
+  ansible.builtin.file:
+    path: "{{ anijell_database }}"
+    owner: "{{ anijell_user }}"
+    group: "{{ anijell_group }}"
+    mode: '0660'
+  when:
+    - not (anijell_use_postgres | default(false) | bool)
+    - anijell_sqlite_db_stat.stat.exists
 
 - name: Ensure anijell-owned runtime directories exist
   ansible.builtin.file:

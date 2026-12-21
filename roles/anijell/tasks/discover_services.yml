@@ -1,4 +1,7 @@
 ---
+- name: Discover shared Anijell host paths
+  ansible.builtin.include_tasks: discover_paths.yml
+
 - name: Initialize cross-group discovery facts
   ansible.builtin.set_fact:
     anijell_discovered_extra_groups: []
@@ -11,8 +14,6 @@
           and (anijell_db_password | default('', true) | length > 0)
         )
       }}
-    anijell_jellyfin_colocated: "{{ inventory_hostname in groups.get('jellyfin', []) }}"
-    anijell_transmission_colocated: "{{ inventory_hostname in groups.get('transmission', []) }}"
 
 # --- PostgreSQL discovery & provisioning ---
 - name: Resolve PostgreSQL host for Anijell
@@ -70,11 +71,6 @@
     anijell_effective_jellyfin_api_key: "{{ anijell_jellyfin_api_key | default('') }}"
     anijell_effective_ingest_no_ssh: "{{ true if anijell_ingest_no_ssh == 'auto' else (anijell_ingest_no_ssh | bool) }}"
     anijell_effective_ingest_ssh_host: "{{ 'server.local.example.com' if anijell_ingest_ssh_host == 'auto' else anijell_ingest_ssh_host }}"
-    anijell_effective_acl_paths: >-
-      {{
-        (anijell_libraries | selectattr('locations', 'defined') | map(attribute='locations') | flatten)
-        | map('regex_replace', '^$', '') | reject('equalto', '') | list | unique
-      }}
   when: (groups.get('jellyfin', []) | length) == 0
   no_log: "{{ (anijell_jellyfin_api_key | default('', true) | length) > 0 }}"
 
@@ -108,27 +104,6 @@
         (hostvars[groups['jellyfin'][0]].ansible_host | default(groups['jellyfin'][0]))
         if anijell_ingest_ssh_host == 'auto'
         else anijell_ingest_ssh_host
-      }}
-    anijell_effective_acl_paths: >-
-      {{
-        (
-          (anijell_libraries | selectattr('locations', 'defined') | map(attribute='locations') | flatten)
-          + (
-            (
-              hostvars[groups['jellyfin'][0]].jellyfin_libraries | default([])
-              | selectattr('name', 'in', (anijell_libraries | map(attribute='id') | list))
-              | selectattr('paths', 'defined')
-              | map(attribute='paths')
-              | flatten
-            )
-            if (anijell_jellyfin_colocated | bool)
-            else []
-          )
-        )
-        | map('regex_replace', '^$', '')
-        | reject('equalto', '')
-        | list
-        | unique
       }}
     anijell_discovered_extra_groups: >-
       {{
@@ -192,8 +167,6 @@
     anijell_effective_transmission_username: "{{ none if anijell_transmission_username == 'auto' else anijell_transmission_username }}"
     anijell_effective_transmission_password: "{{ none if anijell_transmission_password == 'auto' else anijell_transmission_password }}"
     anijell_effective_transmission_download_dir: "{{ none if anijell_transmission_download_dir == 'auto' else anijell_transmission_download_dir }}"
-    anijell_effective_torrent_output_dir: "{{ (anijell_data_dir ~ '/torrents') if anijell_torrent_output_dir == 'auto' else anijell_torrent_output_dir }}"
-    anijell_effective_ingest_watch_dir: "{{ (anijell_data_dir ~ '/incoming') if anijell_ingest_watch_dir == 'auto' else anijell_ingest_watch_dir }}"
   when: (groups.get('transmission', []) | length) == 0
   no_log: "{{ (anijell_transmission_password | default('', true) | length) > 0 and anijell_transmission_password != 'auto' }}"
 
@@ -227,48 +200,9 @@
         if anijell_transmission_download_dir == 'auto'
         else anijell_transmission_download_dir
       }}
-    anijell_effective_torrent_output_dir: >-
-      {{
-        (
-          (hostvars[groups['transmission'][0]].transmission_watch_dir | default('/var/lib/transmission/watch'))
-          if (anijell_transmission_colocated | bool)
-          else (anijell_data_dir ~ '/torrents')
-        )
-        if anijell_torrent_output_dir == 'auto'
-        else anijell_torrent_output_dir
-      }}
-    anijell_effective_ingest_watch_dir: >-
-      {{
-        (
-          (hostvars[groups['transmission'][0]].transmission_complete_dir | default('/var/lib/transmission/downloads/complete'))
-          if (anijell_transmission_colocated | bool)
-          else (anijell_data_dir ~ '/incoming')
-        )
-        if anijell_ingest_watch_dir == 'auto'
-        else anijell_ingest_watch_dir
-      }}
     anijell_discovered_extra_groups: >-
       {{
         anijell_discovered_extra_groups + (['transmission'] if (anijell_transmission_colocated | bool) else [])
       }}
   when: (groups.get('transmission', []) | length) > 0
   no_log: true
-
-- name: Compute shared host paths for Anijell containers
-  ansible.builtin.set_fact:
-    anijell_container_shared_paths: >-
-      {{
-        (
-          (anijell_effective_acl_paths | default([]))
-          + [anijell_effective_torrent_output_dir, anijell_effective_ingest_watch_dir]
-          + ([anijell_ingest_original_dir] if (anijell_ingest_original_dir | default('', true) | length > 0) else [])
-          + (
-              [
-                hostvars[groups['transmission'][0]].transmission_watch_dir | default('/var/lib/transmission/watch'),
-                hostvars[groups['transmission'][0]].transmission_complete_dir | default('/var/lib/transmission/downloads/complete')
-              ]
-              if (anijell_transmission_colocated | bool) and (groups.get('transmission', []) | length > 0)
-              else []
-            )
-        ) | select('match', '^/') | unique | list
-      }}

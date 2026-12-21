@@ -43,7 +43,7 @@ Ansible-powered automation for issuing, renewing, and distributing Let's Encrypt
 │   ├── comfyui/                       # Rootful ComfyUI ROCm Quadlets & HTTPS/WebSocket proxy
 │   └── ntp/                           # IPv4-only LAN NTP servers using Chrony
 ├── requirements.yml                   # Core-only Ansible Galaxy manifest
-├── site.yml                           # Main playbook (18 plays, one tag per role)
+├── site.yml                           # Main playbook (21 plays, one tag per role)
 └── setup-local.sh                     # Bootstraps local Python venv with ansible-core
                                        # (execution runner lives in ../ansible-inventory/run.sh)
 ```
@@ -177,7 +177,9 @@ When enabled (`libreswan_router_firewall_enabled: true`) with `vault_orange_rout
   - Mounts the configuration, data, media libraries, and Transmission directories at their host paths; uses direct local filesystem writes when colocated with `[jellyfin]` (or SSH transfer when remote).
   - Connects to Transmission RPC (`http://host.containers.internal:9091/transmission/rpc`) for `.torrent` upload with magnet fallback, and watches `/var/lib/transmission/downloads/complete`.
   - Runs GPU auto-detection and passes available NVIDIA/VAAPI devices into the container.
-- **`[anijell_mcp]` (`roles/anijell_mcp`)**: Deploys `anijell-mcp` through Podman Quadlet on the same network, uses `http://anijell:8765` for daemon API delegation, and mounts `/mcp` inside `anijell.local.example.com` via `/etc/httpd/conf.d/anijell.d/mcp.conf`.
+  - Renders the config schema including `metadata` providers/OMDb key, `rss.parsers`, and ingest naming/untracked-torrent settings; when no OMDb key is configured the default provider chain omits `imdb`.
+  - Shared host paths (`/etc/anijell/config.yaml`, `/var/lib/anijell`, media/Transmission directories) are mounted with SELinux shared label `:z` so multiple containers can read them.
+- **`[anijell_mcp]` (`roles/anijell_mcp`)**: Deploys `anijell-mcp` through Podman Quadlet on the same network, uses `http://anijell:8765` for daemon API delegation, and mounts `/mcp` inside `anijell.local.example.com` via `/etc/httpd/conf.d/anijell.d/mcp.conf`. The role resolves shared host paths itself (working with `--tags anijell_mcp` alone), mounts shared paths with `:z`, and declares `Wants=anijell.service`.
 
 One-time SQLite-to-PostgreSQL migration (run manually on the workstation/server after PostgreSQL provisioning):
 ```bash
