@@ -57,7 +57,7 @@
     owner: "{{ comfyui_user }}"
     group: "{{ comfyui_group }}"
     mode: '0755'
-  loop: "{{ [comfyui_output_dir, comfyui_temp_dir, comfyui_user_dir] | product(comfyui_instances) | list }}"
+  loop: "{{ [comfyui_output_dir, comfyui_temp_dir, comfyui_user_dir] | product(comfyui_effective_instances) | list }}"
   loop_control:
     label: "{{ item.0 }} ({{ item.1.name }})"
 

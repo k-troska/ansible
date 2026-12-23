@@ -6,7 +6,7 @@
     owner: root
     group: root
     mode: '0644'
-  loop: "{{ comfyui_instances }}"
+  loop: "{{ comfyui_effective_instances }}"
   loop_control:
     label: "{{ item.name }}"
   register: _comfyui_quadlets
@@ -20,6 +20,9 @@
   ansible.builtin.systemd:
     name: "comfyui-{{ item.name }}.service"
     state: "{{ ('restarted' if _comfyui_quadlets is changed else 'started') if (item.enabled | default(true) | bool) else 'stopped' }}"
-  loop: "{{ comfyui_instances }}"
+  loop: "{{ comfyui_effective_instances }}"
   loop_control:
     label: "{{ item.name }}"
+  # New Quadlet files are not written in check mode, so their generated
+  # services cannot be queried until the real deployment.
+  when: not (ansible_check_mode | bool) or not (_comfyui_quadlets is changed)

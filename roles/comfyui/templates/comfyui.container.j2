@@ -19,7 +19,9 @@ AddHost=host.containers.internal:host-gateway
 PodmanArgs=--ipc=host --init --oom-score-adj=1000 --ulimit nofile=65536:65536 --memory={{ item.memory_max | lower }} --memory-reservation={{ item.memory_high | lower }}
 PublishPort=127.0.0.1:{{ item.internal_port }}:8188
 Environment=HOME=/cache/xdg
+{% if (item.hip_visible_devices | default('all') | string) != 'all' %}
 Environment=HIP_VISIBLE_DEVICES={{ item.hip_visible_devices }}
+{% endif %}
 Volume={{ comfyui_app_dir }}:/comfyui/app:rw
 Volume={{ comfyui_models_dir }}:/comfyui/models:rw
 Volume={{ comfyui_custom_nodes_dir }}:/comfyui/app/custom_nodes:rw

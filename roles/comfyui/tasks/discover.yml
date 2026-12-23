@@ -1,0 +1,102 @@
+---
+- name: Initialize ComfyUI GPU discovery facts
+  ansible.builtin.set_fact:
+    comfyui_gpu_indices: []
+    comfyui_gpu_instances: []
+
+- name: Discover ROCm GPUs for ComfyUI
+  ansible.builtin.script:
+    cmd: discover_gpus.py
+  args:
+    executable: python3
+  register: _comfyui_gpu_discovery
+  changed_when: false
+  check_mode: false
+  when: comfyui_auto_gpu_instances | bool
+
+- name: Parse discovered ROCm GPU topology
+  ansible.builtin.set_fact:
+    comfyui_gpu_discovery_data: >-
+      {{
+        _comfyui_gpu_discovery.stdout_lines
+        | default([])
+        | map('trim')
+        | select('match', '^\{.*\}$')
+        | list
+        | last
+        | default('{"gpus": []}')
+        | from_json
+      }}
+  when: comfyui_auto_gpu_instances | bool
+
+- name: Extract discovered HIP indices
+  ansible.builtin.set_fact:
+    comfyui_gpu_indices: >-
+      {{
+        comfyui_gpu_discovery_data.gpus
+        | map(attribute='hip_index')
+        | map('int')
+        | list
+      }}
+  when: comfyui_auto_gpu_instances | bool
+
+- name: Validate automatic ComfyUI GPU discovery
+  ansible.builtin.assert:
+    that:
+      - comfyui_instances | selectattr('name', 'equalto', 'primary') | list | length == 1
+      - comfyui_gpu_indices | length > 0
+    fail_msg: >-
+      Automatic ComfyUI GPU discovery requires exactly one primary instance
+      and at least one discovered ROCm GPU.
+  when: comfyui_auto_gpu_instances | bool
+
+- name: Select the all-GPU primary ComfyUI instance
+  ansible.builtin.set_fact:
+    comfyui_primary_instance: >-
+      {{
+        (comfyui_instances | selectattr('name', 'equalto', 'primary') | first)
+        | combine({'hip_visible_devices': 'all'})
+      }}
+  when: comfyui_auto_gpu_instances | bool
+
+- name: Generate one single-GPU ComfyUI instance per discovered GPU
+  ansible.builtin.set_fact:
+    comfyui_gpu_instances: "{{ comfyui_gpu_instances + [_comfyui_gpu_instance] }}"
+  vars:
+    _comfyui_gpu_instance: >-
+      {{
+        comfyui_primary_instance | combine({
+          'name': 'gpu' ~ ((item | int) + 1),
+          'https_port': (comfyui_primary_instance.https_port | int) + (item | int) + 1,
+          'internal_port': (comfyui_primary_instance.internal_port | int) + (item | int) + 1,
+          'hip_visible_devices': (item | int) | string,
+          'enable_manager': false
+        })
+      }}
+  loop: "{{ comfyui_gpu_indices }}"
+  loop_control:
+    label: "gpu{{ (item | int) + 1 }}"
+  when: comfyui_auto_gpu_instances | bool
+
+- name: Use explicitly configured ComfyUI instances when discovery is disabled
+  ansible.builtin.set_fact:
+    comfyui_effective_instances: "{{ comfyui_instances }}"
+  when: not (comfyui_auto_gpu_instances | bool)
+
+- name: Build the effective ComfyUI instance list
+  ansible.builtin.set_fact:
+    comfyui_effective_instances: >-
+      {{
+        [comfyui_primary_instance]
+        + (comfyui_instances | rejectattr('name', 'equalto', 'primary') | list)
+        + comfyui_gpu_instances
+      }}
+  when: comfyui_auto_gpu_instances | bool
+
+- name: Validate effective ComfyUI instance names and ports
+  ansible.builtin.assert:
+    that:
+      - comfyui_effective_instances | map(attribute='name') | list | unique | list | length == comfyui_effective_instances | length
+      - comfyui_effective_instances | map(attribute='https_port') | list | unique | list | length == comfyui_effective_instances | length
+      - comfyui_effective_instances | map(attribute='internal_port') | list | unique | list | length == comfyui_effective_instances | length
+    fail_msg: "ComfyUI instance names, HTTPS ports, and backend ports must be unique."

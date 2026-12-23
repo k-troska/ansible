@@ -1,4 +1,8 @@
 ---
+- name: Discover and expand ComfyUI instances when not done by the discovery play
+  ansible.builtin.include_tasks: discover.yml
+  when: comfyui_effective_instances is not defined
+
 - name: Configure daemon account and storage directories for ComfyUI
   ansible.builtin.include_tasks: user.yml
 

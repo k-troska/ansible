@@ -1,6 +1,6 @@
 # Managed by Ansible (comfyui role)
 {% set log_dir = '${APACHE_LOG_DIR}' if ansible_facts['os_family'] == 'Debian' else '/var/log/httpd' %}
-{% for inst in comfyui_instances %}
+{% for inst in comfyui_effective_instances %}
 {% if httpd_ssl_ready | bool %}
 Listen {{ inst.https_port | int }} https
 

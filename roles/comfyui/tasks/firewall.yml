@@ -4,4 +4,4 @@
     name: firewall
     tasks_from: allow_ports.yml
   vars:
-    firewall_ports: "{{ comfyui_instances | map(attribute='https_port') | map('string') | map('regex_replace', '$', '/tcp') | list }}"
+    firewall_ports: "{{ comfyui_effective_instances | map(attribute='https_port') | map('string') | map('regex_replace', '$', '/tcp') | list }}"

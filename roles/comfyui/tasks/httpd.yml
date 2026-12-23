@@ -9,6 +9,6 @@
     httpd_vhost_ssl_cert_path: "{{ comfyui_httpd_ssl_cert_path }}"
     httpd_vhost_ssl_key_path: "{{ comfyui_httpd_ssl_key_path }}"
     httpd_vhost_ssl_mode: "optional"
-    httpd_vhost_listen_ports: "{{ comfyui_instances | map(attribute='https_port') | map('int') | list }}"
+    httpd_vhost_listen_ports: "{{ comfyui_effective_instances | map(attribute='https_port') | map('int') | list }}"
     httpd_vhost_debian_modules:
       - proxy_wstunnel

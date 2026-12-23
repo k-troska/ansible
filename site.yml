@@ -143,6 +143,20 @@
   roles:
     - role: web_browse
 
+- name: Discover ComfyUI GPU topology before configuring dependent services
+  hosts: comfyui,llama_swap
+  become: true
+  gather_facts: false
+  tags:
+    - comfyui
+    - llama_swap
+  tasks:
+    - name: Expand ComfyUI instances from discovered GPUs
+      ansible.builtin.include_role:
+        name: comfyui
+        tasks_from: discover
+      when: comfyui_auto_gpu_instances | default(false) | bool
+
 - name: Install and configure rootless llama-swap model router
   hosts: llama_swap
   become: true

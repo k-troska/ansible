@@ -80,6 +80,10 @@ comfyui_node_pip_packages:
   - "pytest"
 comfyui_extra_pip_packages: []
 
+# When enabled, retain primary with all GPUs and generate gpu1..gpuN workers
+# from the ROCm topology discovered on the target host.
+comfyui_auto_gpu_instances: false
+
 # ComfyUI Quadlet instances (primary + optional per-GPU workers)
 comfyui_instances:
   - name: "primary"
