@@ -19,6 +19,7 @@
 - name: Ensure ComfyUI Quadlet services match desired state
   ansible.builtin.systemd:
     name: "comfyui-{{ item.name }}.service"
+    enabled: "{{ item.enabled | default(true) | bool }}"
     state: "{{ ('restarted' if _comfyui_quadlets is changed else 'started') if (item.enabled | default(true) | bool) else 'stopped' }}"
   loop: "{{ comfyui_effective_instances }}"
   loop_control:
